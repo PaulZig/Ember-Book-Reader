@@ -42,12 +42,12 @@ import com.ember.reader.ui.reader.common.HighlightsSheet
 import com.ember.reader.ui.reader.common.NavigatorContainer
 import com.ember.reader.ui.reader.common.ReaderPreferencesSheet
 import com.ember.reader.ui.reader.common.ReaderScaffold
-import com.ember.reader.ui.reader.common.WindowBrightness
 import com.ember.reader.ui.reader.common.ReaderUiState
 import com.ember.reader.ui.reader.common.ReaderViewModel
 import com.ember.reader.ui.reader.common.SearchSheet
 import com.ember.reader.ui.reader.common.SyncConflictDialog
 import com.ember.reader.ui.reader.common.TableOfContentsSheet
+import com.ember.reader.ui.reader.common.WindowBrightness
 import com.ember.reader.ui.reader.common.toEpubPreferences
 import com.ember.reader.ui.reader.epub.components.AutoScrollControls
 import com.ember.reader.ui.reader.epub.components.BookmarkNameDialog
