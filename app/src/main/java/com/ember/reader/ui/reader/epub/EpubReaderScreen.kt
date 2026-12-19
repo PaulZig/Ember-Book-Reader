@@ -331,7 +331,7 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
                     NavigatorContainer(
                         key = state.publication,
                         containerId = CONTAINER_ID,
-                    backgroundColor = pageColors?.background?.toInt(),
+                        backgroundColor = pageColors?.background?.toInt(),
                         fragmentTag = FRAGMENT_TAG,
                         fragmentClass = EpubNavigatorFragment::class.java,
                         fragmentFactory = EpubNavigatorFactory(
