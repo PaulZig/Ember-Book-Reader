@@ -215,6 +215,8 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
                 brightness = preferences.brightness,
                 onBrightnessChange = { newBrightness -> viewModel.updatePreferences(preferences.copy(brightness = newBrightness)) },
                 edgeBrightnessSwipe = preferences.edgeBrightnessSwipe,
+                brightnessSwipeSide = preferences.brightnessSwipeSide,
+                brightnessSwipeWidth = preferences.brightnessSwipeWidth.fraction,
                 streaming = state.streaming,
                 showProgressIndicator = preferences.showProgressIndicator,
             ) {

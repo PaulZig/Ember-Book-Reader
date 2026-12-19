@@ -16,8 +16,12 @@ data class ReaderPreferences(
     val isPaginated: Boolean = true,
     /** The screen brightness while reading, 0 to 1; negative leaves it to the device. */
     val brightness: Float = -1f,
-    /** Whether dragging up and down the left edge of the page changes [brightness]. */
+    /** Whether dragging up and down a strip along the edge of the page changes [brightness]. */
     val edgeBrightnessSwipe: Boolean = true,
+    /** The edge of the page the brightness strip runs along. */
+    val brightnessSwipeSide: BrightnessSwipeSide = BrightnessSwipeSide.LEFT,
+    /** How far into the page the brightness strip reaches. */
+    val brightnessSwipeWidth: BrightnessSwipeWidth = BrightnessSwipeWidth.MEDIUM,
     val orientationLock: OrientationLock = OrientationLock.AUTO,
     val textAlign: TextAlign = TextAlign.START,
     val publisherStyles: Boolean = false,
@@ -46,6 +50,19 @@ data class ReaderPreferences(
 enum class PdfFitMode(val displayName: String) {
     WIDTH("Fit Width"),
     CONTAIN("Fit Page")
+}
+
+@Serializable
+enum class BrightnessSwipeSide(val displayName: String) {
+    LEFT("Left"),
+    RIGHT("Right"),
+}
+
+@Serializable
+enum class BrightnessSwipeWidth(val displayName: String, val fraction: Float) {
+    NARROW("Narrow", 0.12f),
+    MEDIUM("Medium", 0.18f),
+    WIDE("Wide", 0.25f),
 }
 
 @Serializable

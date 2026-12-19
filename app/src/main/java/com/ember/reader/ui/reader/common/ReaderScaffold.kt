@@ -60,9 +60,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ember.reader.R
-import kotlin.math.abs
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.ember.reader.core.model.BrightnessSwipeSide
+import com.ember.reader.core.model.BrightnessSwipeWidth
+import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
 import org.readium.r2.shared.publication.Locator
+
+/** How long the brightness level stays on screen after the finger lifts. */
+private const val BRIGHTNESS_INDICATOR_LINGER_MS = 1_000L
 
 @Composable
 fun ReaderScaffold(
@@ -87,27 +99,119 @@ fun ReaderScaffold(
     onStartReadAloud: (() -> Unit)? = null,
     brightness: Float = -1f,
     onBrightnessChange: (Float) -> Unit = {},
-    /** Whether dragging along the left edge changes the brightness. */
+    /** Whether dragging up and down a strip along the edge changes the brightness. */
     edgeBrightnessSwipe: Boolean = true,
+    brightnessSwipeSide: BrightnessSwipeSide = BrightnessSwipeSide.LEFT,
+    /** The share of the page's width the brightness strip covers. */
+    brightnessSwipeWidth: Float = BrightnessSwipeWidth.MEDIUM.fraction,
     streaming: Boolean = false,
     showProgressIndicator: Boolean = true,
     /** Drawn over the page and under the bars, such as the auto-scroll controls. */
     overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable () -> Unit
 ) {
+    // Read through these inside the gesture, which outlives any one composition: a drag
+    // must start from the level now held and keep the other settings as they are now.
+    val currentBrightness by rememberUpdatedState(brightness)
+    val currentOnBrightnessChange by rememberUpdatedState(onBrightnessChange)
     var showBrightnessIndicator by remember { mutableStateOf(false) }
+    var brightnessDragging by remember { mutableStateOf(false) }
     var displayBrightness by remember { mutableFloatStateOf(if (brightness >= 0) brightness else 0.5f) }
+    LaunchedEffect(brightnessDragging) {
+        if (!brightnessDragging) {
+            delay(BRIGHTNESS_INDICATOR_LINGER_MS)
+            showBrightnessIndicator = false
+        }
+    }
 
-    Box(modifier = Modifier.fillMaxSize()) {
+    val swipeEnabled = !chromeVisible && edgeBrightnessSwipe
+    val density = LocalDensity.current
+    val topInsetPx = WindowInsets.statusBars.getTop(density).toFloat()
+    val bottomInsetPx = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val haptics = LocalHapticFeedback.current
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            // The brightness strip watches touches on their way to the page (the Initial
+            // pass) and takes one only once it moves mostly up or down. Taps and sideways
+            // swipes reach the page untouched; a taken touch is cancelled for the page.
+            .pointerInput(swipeEnabled, brightnessSwipeSide, brightnessSwipeWidth, topInsetPx, bottomInsetPx) {
+                if (!swipeEnabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    val inStrip = isInBrightnessStrip(
+                        x = down.position.x,
+                        y = down.position.y,
+                        pageWidthPx = size.width.toFloat(),
+                        pageHeightPx = size.height.toFloat(),
+                        side = brightnessSwipeSide,
+                        widthFraction = brightnessSwipeWidth,
+                        topInsetPx = topInsetPx,
+                        bottomInsetPx = bottomInsetPx,
+                    )
+                    if (!inStrip) return@awaitEachGesture
+                    val tracker = BrightnessDragTracker(viewConfiguration.touchSlop)
+                    val stripHeightPx = size.height - topInsetPx - bottomInsetPx
+                    var startBrightness = 0.5f
+                    var anchorY = 0f
+
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val locked = tracker.decision == BrightnessDragDecision.BRIGHTNESS
+                        if (!change.pressed) {
+                            if (locked) {
+                                change.consume()
+                                brightnessDragging = false
+                            }
+                            break
+                        }
+                        if (!locked) {
+                            // A second finger means a pinch, which belongs to the page.
+                            if (event.changes.size > 1) break
+                            val offset = change.position - down.position
+                            when (tracker.onMove(offset.x, offset.y)) {
+                                BrightnessDragDecision.UNDECIDED -> continue
+                                BrightnessDragDecision.PASS_THROUGH -> break
+                                BrightnessDragDecision.BRIGHTNESS -> {
+                                    change.consume()
+                                    startBrightness = currentBrightness.takeIf { it >= 0 } ?: 0.5f
+                                    anchorY = change.position.y
+                                    displayBrightness = startBrightness
+                                    showBrightnessIndicator = true
+                                    brightnessDragging = true
+                                    haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            }
+                        } else {
+                            event.changes.forEach { it.consume() }
+                            val newBrightness = computeBrightnessFromAnchor(
+                                startBrightness = startBrightness,
+                                anchorY = anchorY,
+                                currentY = change.position.y,
+                                heightPx = stripHeightPx,
+                            )
+                            if (newBrightness != displayBrightness) {
+                                displayBrightness = newBrightness
+                                currentOnBrightnessChange(newBrightness)
+                            }
+                        }
+                    }
+                    // Cancelled or lifted, a drag that was taken no longer holds the indicator.
+                    brightnessDragging = false
+                }
+            }
+    ) {
         // Content fills the entire screen — bars overlay on top
         content()
         overlay()
 
-        // Left-edge brightness gesture strip
-        if (!chromeVisible && edgeBrightnessSwipe) {
+        if (swipeEnabled) {
             val view = LocalView.current
-            // The strip keeps the system's back swipe off the left edge; give it back when
-            // the strip goes, or turning the gesture off would not free the edge.
+            // Keep the system's back swipe off the strip, and give the edge back when the
+            // strip goes. Android honours at most 200dp of height per edge; the strip
+            // itself works the full height either way.
             DisposableEffect(view) {
                 onDispose {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -115,70 +219,37 @@ fun ReaderScaffold(
                     }
                 }
             }
+            // Only marks out the strip; it takes no touches.
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .width(24.dp)
+                    .align(
+                        if (brightnessSwipeSide == BrightnessSwipeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd,
+                    )
                     .fillMaxHeight()
+                    .fillMaxWidth(brightnessSwipeWidth)
                     .onGloballyPositioned { coordinates ->
-                        // Exclude from system back gesture so touches reach the app.
-                        // setSystemGestureExclusionRects is API 29+; on API 28 the
-                        // brightness strip still works but may compete with back-edge swipe.
                         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                            val rect = android.graphics.Rect(
-                                0, 0,
-                                coordinates.size.width,
-                                coordinates.size.height
+                            val bounds = coordinates.boundsInWindow()
+                            view.systemGestureExclusionRects = listOf(
+                                android.graphics.Rect(
+                                    bounds.left.roundToInt(),
+                                    bounds.top.roundToInt(),
+                                    bounds.right.roundToInt(),
+                                    bounds.bottom.roundToInt(),
+                                ),
                             )
-                            view.systemGestureExclusionRects = listOf(rect)
-                        }
-                    }
-                    .pointerInput(Unit) {
-                        awaitEachGesture {
-                            val down = awaitFirstDown(requireUnconsumed = false)
-                            down.consume()
-                            val startBrightness = if (brightness >= 0) brightness else 0.5f
-                            var anchorY = 0f
-                            var dragging = false
-
-                            while (true) {
-                                val event = awaitPointerEvent()
-                                val change = event.changes.firstOrNull() ?: break
-                                if (!change.pressed) {
-                                    if (dragging) showBrightnessIndicator = false
-                                    break
-                                }
-                                if (!dragging) {
-                                    val dySinceDown = change.position.y - down.position.y
-                                    if (abs(dySinceDown) > BRIGHTNESS_DRAG_THRESHOLD_PX) {
-                                        dragging = true
-                                        anchorY = change.position.y
-                                        displayBrightness = startBrightness
-                                        showBrightnessIndicator = true
-                                    }
-                                } else {
-                                    change.consume()
-                                    val newBrightness = computeBrightnessFromAnchor(
-                                        startBrightness = startBrightness,
-                                        anchorY = anchorY,
-                                        currentY = change.position.y,
-                                        heightPx = size.height.toFloat(),
-                                    )
-                                    displayBrightness = newBrightness
-                                    onBrightnessChange(newBrightness)
-                                }
-                            }
                         }
                     }
             )
         }
 
-        // Brightness indicator
+        // Brightness indicator, beside the strip
         if (showBrightnessIndicator) {
+            val onLeft = brightnessSwipeSide == BrightnessSwipeSide.LEFT
             Box(
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .offset(x = 48.dp)
+                    .align(if (onLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(start = if (onLeft) 24.dp else 0.dp, end = if (onLeft) 0.dp else 24.dp)
                     .width(36.dp)
                     .height(140.dp)
                     .clip(RoundedCornerShape(8.dp))

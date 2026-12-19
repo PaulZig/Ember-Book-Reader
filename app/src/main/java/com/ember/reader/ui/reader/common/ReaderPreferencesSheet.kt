@@ -71,6 +71,8 @@ import com.ember.reader.core.model.OrientationLock
 import com.ember.reader.core.model.PdfFitMode
 import com.ember.reader.core.model.ReaderPreferences
 import com.ember.reader.core.model.ReaderTheme
+import com.ember.reader.core.model.BrightnessSwipeSide
+import com.ember.reader.core.model.BrightnessSwipeWidth
 import com.ember.reader.core.model.TapZoneBehavior
 import com.ember.reader.core.model.TextAlign
 
@@ -501,6 +503,31 @@ fun ReaderPreferencesContent(
                 checked = preferences.edgeBrightnessSwipe,
                 onCheckedChange = { onPreferencesChanged(preferences.copy(edgeBrightnessSwipe = it)) }
             )
+            if (preferences.edgeBrightnessSwipe) {
+                Text(
+                    text = stringResource(R.string.brightness_swipe_side),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                ReaderChoicePills(
+                    options = BrightnessSwipeSide.entries,
+                    isSelected = { preferences.brightnessSwipeSide == it },
+                    onSelect = { onPreferencesChanged(preferences.copy(brightnessSwipeSide = it)) },
+                    labelOf = { it.displayName }
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = stringResource(R.string.brightness_swipe_width),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                ReaderChoicePills(
+                    options = BrightnessSwipeWidth.entries,
+                    isSelected = { preferences.brightnessSwipeWidth == it },
+                    onSelect = { onPreferencesChanged(preferences.copy(brightnessSwipeWidth = it)) },
+                    labelOf = { it.displayName }
+                )
+            }
         }
 
         // In a PDF a tap only shows or hides the bars.
