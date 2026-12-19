@@ -67,14 +67,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ember.reader.R
 import com.ember.reader.core.fonts.CustomFont
+import com.ember.reader.core.model.BrightnessSwipeSide
+import com.ember.reader.core.model.BrightnessSwipeWidth
 import com.ember.reader.core.model.DayNightThemes
 import com.ember.reader.core.model.FontFamily
 import com.ember.reader.core.model.OrientationLock
 import com.ember.reader.core.model.PdfFitMode
 import com.ember.reader.core.model.ReaderPreferences
 import com.ember.reader.core.model.ReaderTheme
-import com.ember.reader.core.model.BrightnessSwipeSide
-import com.ember.reader.core.model.BrightnessSwipeWidth
 import com.ember.reader.core.model.TapZoneBehavior
 import com.ember.reader.core.model.TextAlign
 import kotlin.math.roundToInt
