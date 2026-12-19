@@ -1,7 +1,6 @@
 package com.ember.reader.core.repository
 
 import com.ember.reader.core.database.dao.BookReaderPreferencesDao
-import com.ember.reader.core.model.ReaderPreferences
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.serialization.encodeToString
@@ -46,7 +45,7 @@ class BookReaderPreferencesPublisherStylesMigration @Inject constructor(
      */
     internal fun disablePublisherStyles(preferencesJson: String): String? =
         runCatching {
-            val prefs = json.decodeFromString<ReaderPreferences>(preferencesJson)
+            val prefs = json.decodeReaderPreferences(preferencesJson)
             json.encodeToString(prefs.copy(publisherStyles = false))
         }.onFailure {
             Timber.w(it, "Failed to migrate per-book publisher styles; leaving row unchanged")

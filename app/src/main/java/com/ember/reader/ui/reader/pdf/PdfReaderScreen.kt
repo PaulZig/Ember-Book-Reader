@@ -1,7 +1,6 @@
 package com.ember.reader.ui.reader.pdf
 
 import android.content.pm.ActivityInfo
-import android.view.WindowManager
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -27,6 +26,7 @@ import com.ember.reader.ui.reader.common.BookmarksSheet
 import com.ember.reader.ui.reader.common.NavigatorContainer
 import com.ember.reader.ui.reader.common.ReaderPreferencesSheet
 import com.ember.reader.ui.reader.common.ReaderScaffold
+import com.ember.reader.ui.reader.common.WindowBrightness
 import com.ember.reader.ui.reader.common.ReaderUiState
 import com.ember.reader.ui.reader.common.ReaderViewModel
 import com.ember.reader.ui.reader.common.SyncConflictDialog
@@ -109,23 +109,7 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
         }
     }
 
-    // Apply brightness setting to window
-    DisposableEffect(preferences.brightness) {
-        val activity = context as? android.app.Activity
-        if (activity != null && preferences.brightness >= 0) {
-            val params = activity.window.attributes
-            params.screenBrightness = preferences.brightness
-            activity.window.attributes = params
-        }
-        onDispose {
-            val act = context as? android.app.Activity
-            if (act != null) {
-                val params = act.window.attributes
-                params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                act.window.attributes = params
-            }
-        }
-    }
+    WindowBrightness(useSystemBrightness = preferences.useSystemBrightness, level = preferences.brightness)
 
     var showBookmarks by remember { mutableStateOf(false) }
     var showToc by remember { mutableStateOf(false) }
@@ -213,7 +197,11 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
                     }
                 },
                 brightness = preferences.brightness,
-                onBrightnessChange = { newBrightness -> viewModel.updatePreferences(preferences.copy(brightness = newBrightness)) },
+                useSystemBrightness = preferences.useSystemBrightness,
+                warmDimming = preferences.warmDimming,
+                onBrightnessChange = { newBrightness ->
+                    viewModel.updatePreferences(preferences.copy(brightness = newBrightness, useSystemBrightness = false))
+                },
                 edgeBrightnessSwipe = preferences.edgeBrightnessSwipe,
                 brightnessSwipeSide = preferences.brightnessSwipeSide,
                 brightnessSwipeWidth = preferences.brightnessSwipeWidth.fraction,

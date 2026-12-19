@@ -29,7 +29,18 @@ class BrightnessGestureTest {
             currentY = 500f,
             heightPx = heightPx,
         )
-        assertEquals(0.45f, result, 0.0001f)
+        assertEquals(0.575f, result, 0.0001f)
+    }
+
+    @Test
+    fun `dragging down past zero carries on into the dimmed range without a jump`() {
+        val result = computeBrightnessFromAnchor(
+            startBrightness = 0.1f,
+            anchorY = 1000f,
+            currentY = 1400f,
+            heightPx = heightPx,
+        )
+        assertEquals(-0.2f, result, 0.0001f)
     }
 
     @Test
@@ -40,7 +51,7 @@ class BrightnessGestureTest {
             currentY = 1400f,
             heightPx = heightPx,
         )
-        assertEquals(0.6f, result, 0.0001f)
+        assertEquals(0.5f, result, 0.0001f)
     }
 
     @Test
@@ -55,20 +66,20 @@ class BrightnessGestureTest {
     }
 
     @Test
-    fun `clamps to minimum 0_01`() {
+    fun `clamps to the bottom of the dimmed range`() {
         val result = computeBrightnessFromAnchor(
             startBrightness = 0.1f,
             anchorY = 500f,
             currentY = 2000f,
             heightPx = heightPx,
         )
-        assertEquals(0.01f, result, 0.0001f)
+        assertEquals(-0.5f, result, 0.0001f)
     }
 
     @Test
     fun `full height travel covers full range at default sensitivity`() {
         val result = computeBrightnessFromAnchor(
-            startBrightness = 0.01f,
+            startBrightness = -0.5f,
             anchorY = 2000f,
             currentY = 0f,
             heightPx = heightPx,
@@ -92,11 +103,11 @@ class BrightnessGestureTest {
         val result = computeBrightnessFromAnchor(
             startBrightness = 0.3f,
             anchorY = 1000f,
-            currentY = 500f,
+            currentY = 800f,
             heightPx = heightPx,
             sensitivityFactor = 0.5f,
         )
-        assertEquals(0.8f, result, 0.0001f)
+        assertEquals(0.6f, result, 0.0001f)
     }
 
     // --- Strip bounds ---

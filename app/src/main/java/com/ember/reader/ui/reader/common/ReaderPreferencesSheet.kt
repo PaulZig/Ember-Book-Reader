@@ -75,6 +75,7 @@ import com.ember.reader.core.model.BrightnessSwipeSide
 import com.ember.reader.core.model.BrightnessSwipeWidth
 import com.ember.reader.core.model.TapZoneBehavior
 import com.ember.reader.core.model.TextAlign
+import kotlin.math.roundToInt
 
 enum class ActiveMarginSlider { Side, Top, Bottom }
 
@@ -487,17 +488,29 @@ fun ReaderPreferencesContent(
             Spacer(modifier = Modifier.height(16.dp))
             ReaderValueSlider(
                 label = stringResource(R.string.brightness_section),
-                valueText = if (preferences.brightness < 0) "System" else "${(preferences.brightness * 100).toInt()}%",
-                value = if (preferences.brightness < 0) 0.5f else preferences.brightness,
-                onValueChange = { onPreferencesChanged(preferences.copy(brightness = it)) },
-                valueRange = 0.01f..1.0f
+                valueText = when {
+                    preferences.useSystemBrightness -> "System"
+                    preferences.brightness < 0f -> "${(preferences.brightness * 100).roundToInt()}% (dimmed)"
+                    else -> "${(preferences.brightness * 100).roundToInt()}%"
+                },
+                value = preferences.brightness,
+                onValueChange = {
+                    onPreferencesChanged(preferences.copy(brightness = it, useSystemBrightness = false))
+                },
+                // Below 0 the page is dimmed past the backlight's lowest.
+                valueRange = BRIGHTNESS_LEVEL_MIN..BRIGHTNESS_LEVEL_MAX
             )
             // Offered only once a level is held, as the way back to the device's own.
-            if (preferences.brightness >= 0) {
-                TextButton(onClick = { onPreferencesChanged(preferences.copy(brightness = -1f)) }) {
+            if (!preferences.useSystemBrightness) {
+                TextButton(onClick = { onPreferencesChanged(preferences.copy(useSystemBrightness = true)) }) {
                     Text(stringResource(R.string.brightness_use_system))
                 }
             }
+            ReaderToggleRow(
+                label = stringResource(R.string.brightness_warm_dimming),
+                checked = preferences.warmDimming,
+                onCheckedChange = { onPreferencesChanged(preferences.copy(warmDimming = it)) }
+            )
             ReaderToggleRow(
                 label = stringResource(R.string.brightness_edge_swipe),
                 checked = preferences.edgeBrightnessSwipe,

@@ -14,8 +14,15 @@ data class ReaderPreferences(
     val marginBottom: Int = 0,
     val theme: ReaderTheme = ReaderTheme.SYSTEM,
     val isPaginated: Boolean = true,
-    /** The screen brightness while reading, 0 to 1; negative leaves it to the device. */
-    val brightness: Float = -1f,
+    /** Whether the device's own brightness is kept while reading; [brightness] is then unused. */
+    val useSystemBrightness: Boolean = true,
+    /**
+     * The brightness while reading, from -0.5 to 1. From 0 up it sets the backlight; below 0
+     * the backlight stays at its lowest and the page is dimmed further by a dark layer.
+     */
+    val brightness: Float = 0.5f,
+    /** Whether the dimming layer below 0 is dark amber instead of black. */
+    val warmDimming: Boolean = false,
     /** Whether dragging up and down a strip along the edge of the page changes [brightness]. */
     val edgeBrightnessSwipe: Boolean = true,
     /** The edge of the page the brightness strip runs along. */

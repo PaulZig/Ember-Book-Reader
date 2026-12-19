@@ -84,7 +84,10 @@ class ReaderPreferencesRepository @Inject constructor(
         val MARGIN_BOTTOM = intPreferencesKey("margin_bottom")
         val THEME = stringPreferencesKey("theme")
         val IS_PAGINATED = booleanPreferencesKey("is_paginated")
+        /** Before USE_SYSTEM_BRIGHTNESS existed, a negative value here meant the system's. */
         val BRIGHTNESS = floatPreferencesKey("brightness")
+        val USE_SYSTEM_BRIGHTNESS = booleanPreferencesKey("use_system_brightness")
+        val WARM_DIMMING = booleanPreferencesKey("warm_dimming")
         val ORIENTATION_LOCK = stringPreferencesKey("orientation_lock")
         val TEXT_ALIGN = stringPreferencesKey("text_align")
         val PUBLISHER_STYLES = booleanPreferencesKey("publisher_styles")
@@ -124,7 +127,12 @@ class ReaderPreferencesRepository @Inject constructor(
                 theme = prefs[Keys.THEME]?.let { ReaderTheme.valueOf(it) }
                     ?: ReaderTheme.SYSTEM,
                 isPaginated = prefs[Keys.IS_PAGINATED] ?: true,
-                brightness = prefs[Keys.BRIGHTNESS] ?: -1f,
+                useSystemBrightness = prefs[Keys.USE_SYSTEM_BRIGHTNESS]
+                    ?: ((prefs[Keys.BRIGHTNESS] ?: -1f) < 0f),
+                brightness = prefs[Keys.BRIGHTNESS]
+                    ?.takeIf { prefs[Keys.USE_SYSTEM_BRIGHTNESS] != null || it >= 0f }
+                    ?: 0.5f,
+                warmDimming = prefs[Keys.WARM_DIMMING] ?: false,
                 orientationLock = prefs[Keys.ORIENTATION_LOCK]?.let {
                     runCatching { OrientationLock.valueOf(it) }.getOrNull()
                 } ?: OrientationLock.AUTO,
@@ -182,6 +190,8 @@ class ReaderPreferencesRepository @Inject constructor(
             prefs[Keys.THEME] = preferences.theme.name
             prefs[Keys.IS_PAGINATED] = preferences.isPaginated
             prefs[Keys.BRIGHTNESS] = preferences.brightness
+            prefs[Keys.USE_SYSTEM_BRIGHTNESS] = preferences.useSystemBrightness
+            prefs[Keys.WARM_DIMMING] = preferences.warmDimming
             prefs[Keys.ORIENTATION_LOCK] = preferences.orientationLock.name
             prefs[Keys.TEXT_ALIGN] = preferences.textAlign.name
             prefs[Keys.PUBLISHER_STYLES] = preferences.publisherStyles

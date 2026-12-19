@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -52,6 +51,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalView
@@ -76,6 +76,9 @@ import org.readium.r2.shared.publication.Locator
 /** How long the brightness level stays on screen after the finger lifts. */
 private const val BRIGHTNESS_INDICATOR_LINGER_MS = 1_000L
 
+/** The dimming layer's color with warm dimming on: a dark amber. */
+private val WARM_DIM_COLOR = Color(0xFF2B1400)
+
 @Composable
 fun ReaderScaffold(
     title: String,
@@ -97,7 +100,12 @@ fun ReaderScaffold(
     onStartAutoScroll: (() -> Unit)? = null,
     /** Starts reading the book aloud; null where that is not offered. */
     onStartReadAloud: (() -> Unit)? = null,
-    brightness: Float = -1f,
+    /** The reading brightness, from -0.5 to 1; below 0 the page is dimmed by a dark layer. */
+    brightness: Float = 0.5f,
+    /** Whether the device's own brightness is kept, so [brightness] is unused. */
+    useSystemBrightness: Boolean = true,
+    /** Whether the dimming layer is dark amber instead of black. */
+    warmDimming: Boolean = false,
     onBrightnessChange: (Float) -> Unit = {},
     /** Whether dragging up and down a strip along the edge changes the brightness. */
     edgeBrightnessSwipe: Boolean = true,
@@ -113,10 +121,11 @@ fun ReaderScaffold(
     // Read through these inside the gesture, which outlives any one composition: a drag
     // must start from the level now held and keep the other settings as they are now.
     val currentBrightness by rememberUpdatedState(brightness)
+    val currentUseSystemBrightness by rememberUpdatedState(useSystemBrightness)
     val currentOnBrightnessChange by rememberUpdatedState(onBrightnessChange)
     var showBrightnessIndicator by remember { mutableStateOf(false) }
     var brightnessDragging by remember { mutableStateOf(false) }
-    var displayBrightness by remember { mutableFloatStateOf(if (brightness >= 0) brightness else 0.5f) }
+    var displayBrightness by remember { mutableFloatStateOf(brightness) }
     LaunchedEffect(brightnessDragging) {
         if (!brightnessDragging) {
             delay(BRIGHTNESS_INDICATOR_LINGER_MS)
@@ -176,7 +185,7 @@ fun ReaderScaffold(
                                 BrightnessDragDecision.PASS_THROUGH -> break
                                 BrightnessDragDecision.BRIGHTNESS -> {
                                     change.consume()
-                                    startBrightness = currentBrightness.takeIf { it >= 0 } ?: 0.5f
+                                    startBrightness = if (currentUseSystemBrightness) 0.5f else currentBrightness
                                     anchorY = change.position.y
                                     displayBrightness = startBrightness
                                     showBrightnessIndicator = true
@@ -241,49 +250,6 @@ fun ReaderScaffold(
                         }
                     }
             )
-        }
-
-        // Brightness indicator, beside the strip
-        if (showBrightnessIndicator) {
-            val onLeft = brightnessSwipeSide == BrightnessSwipeSide.LEFT
-            Box(
-                modifier = Modifier
-                    .align(if (onLeft) Alignment.CenterStart else Alignment.CenterEnd)
-                    .padding(start = if (onLeft) 24.dp else 0.dp, end = if (onLeft) 0.dp else 24.dp)
-                    .width(36.dp)
-                    .height(140.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
-                    .padding(vertical = 8.dp),
-                contentAlignment = Alignment.BottomCenter
-            ) {
-                // Background track
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .fillMaxHeight()
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
-                )
-                // Fill level
-                Box(
-                    modifier = Modifier
-                        .width(4.dp)
-                        .fillMaxHeight(displayBrightness)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(MaterialTheme.colorScheme.primary)
-                )
-                // Percentage label
-                Text(
-                    text = "${(displayBrightness * 100).roundToInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .offset(y = (-4).dp)
-                )
-            }
         }
 
         // Bookmark ribbon indicator hanging from top-right
@@ -354,6 +320,27 @@ fun ReaderScaffold(
                         shape = RoundedCornerShape(4.dp),
                     )
                     .padding(horizontal = 5.dp, vertical = 1.dp),
+            )
+        }
+
+        // Takes the screen below the backlight's floor. Drawn over the bars too, and takes
+        // no touches, so the page and the bars work as usual underneath.
+        val dimAlpha = if (useSystemBrightness) 0f else dimAlphaFor(brightness)
+        if (dimAlpha > 0f) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background((if (warmDimming) WARM_DIM_COLOR else Color.Black).copy(alpha = dimAlpha))
+            )
+        }
+
+        if (showBrightnessIndicator) {
+            val onLeft = brightnessSwipeSide == BrightnessSwipeSide.LEFT
+            BrightnessIndicator(
+                level = displayBrightness,
+                modifier = Modifier
+                    .align(if (onLeft) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(start = if (onLeft) 24.dp else 0.dp, end = if (onLeft) 0.dp else 24.dp),
             )
         }
     }
@@ -505,6 +492,65 @@ private fun ReaderBottomBar(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
+        }
+    }
+}
+
+/** The level shown beside the brightness strip while it is dragged, on the -50% to 100% scale. */
+@Composable
+private fun BrightnessIndicator(level: Float, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .width(36.dp)
+            .height(140.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.9f))
+    ) {
+        Text(
+            text = "${(level * 100).roundToInt()}%",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 4.dp)
+        )
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(top = 22.dp, bottom = 8.dp)
+                .width(12.dp)
+                .fillMaxHeight(),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            // Track
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.15f))
+            )
+            // Fill, from the bottom of the scale
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight(brightnessScaleFraction(level))
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(MaterialTheme.colorScheme.primary)
+            )
+            // Mark at 0%, where the backlight bottoms out and the dimming begins
+            Box(
+                modifier = Modifier.fillMaxHeight(brightnessScaleFraction(0f)),
+                contentAlignment = Alignment.TopCenter
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                )
+            }
         }
     }
 }

@@ -9,7 +9,6 @@ import android.content.pm.ActivityInfo
 import android.view.ActionMode
 import android.view.Menu
 import android.view.MenuItem
-import android.view.WindowManager
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -43,6 +42,7 @@ import com.ember.reader.ui.reader.common.HighlightsSheet
 import com.ember.reader.ui.reader.common.NavigatorContainer
 import com.ember.reader.ui.reader.common.ReaderPreferencesSheet
 import com.ember.reader.ui.reader.common.ReaderScaffold
+import com.ember.reader.ui.reader.common.WindowBrightness
 import com.ember.reader.ui.reader.common.ReaderUiState
 import com.ember.reader.ui.reader.common.ReaderViewModel
 import com.ember.reader.ui.reader.common.SearchSheet
@@ -162,23 +162,7 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
         }
     }
 
-    // Apply brightness setting to window
-    DisposableEffect(preferences.brightness) {
-        val activity = context as? android.app.Activity
-        if (activity != null && preferences.brightness >= 0) {
-            val params = activity.window.attributes
-            params.screenBrightness = preferences.brightness
-            activity.window.attributes = params
-        }
-        onDispose {
-            val act = context as? android.app.Activity
-            if (act != null) {
-                val params = act.window.attributes
-                params.screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                act.window.attributes = params
-            }
-        }
-    }
+    WindowBrightness(useSystemBrightness = preferences.useSystemBrightness, level = preferences.brightness)
 
     var showToc by remember { mutableStateOf(false) }
     var showPreferences by remember { mutableStateOf(false) }
@@ -307,7 +291,11 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
                     }
                 },
                 brightness = preferences.brightness,
-                onBrightnessChange = { newBrightness -> viewModel.updatePreferences(preferences.copy(brightness = newBrightness)) },
+                useSystemBrightness = preferences.useSystemBrightness,
+                warmDimming = preferences.warmDimming,
+                onBrightnessChange = { newBrightness ->
+                    viewModel.updatePreferences(preferences.copy(brightness = newBrightness, useSystemBrightness = false))
+                },
                 edgeBrightnessSwipe = preferences.edgeBrightnessSwipe,
                 brightnessSwipeSide = preferences.brightnessSwipeSide,
                 brightnessSwipeWidth = preferences.brightnessSwipeWidth.fraction,

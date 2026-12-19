@@ -56,7 +56,7 @@ class BookReaderPreferencesRepository @Inject constructor(
     }
 
     private fun BookReaderPreferencesEntity.toDomain(): ReaderPreferences =
-        runCatching { json.decodeFromString<ReaderPreferences>(preferencesJson) }
+        runCatching { json.decodeReaderPreferences(preferencesJson) }
             .onFailure {
                 Timber.w(it, "Failed to decode book preferences for $bookId; falling back to defaults")
             }

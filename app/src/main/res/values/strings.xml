@@ -255,6 +255,7 @@
     <string name="tap_zones_section">Tap Zones</string>
     <string name="brightness_section">Brightness</string>
     <string name="brightness_use_system">Use system brightness</string>
+    <string name="brightness_warm_dimming">Warm tint below 0%</string>
     <string name="brightness_edge_swipe">Swipe along the edge for brightness</string>
     <string name="brightness_swipe_side">Brightness swipe side</string>
     <string name="brightness_swipe_width">Brightness swipe area</string>

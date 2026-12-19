@@ -4,9 +4,6 @@ import com.ember.reader.core.model.BrightnessSwipeSide
 import kotlin.math.abs
 import kotlin.math.hypot
 
-internal const val BRIGHTNESS_MIN = 0.01f
-internal const val BRIGHTNESS_MAX = 1.0f
-
 /** The share of the strip's height a drag must cover to go through the whole range. */
 internal const val BRIGHTNESS_SENSITIVITY = 1.0f
 
@@ -22,10 +19,10 @@ internal fun computeBrightnessFromAnchor(
 ): Float {
     val fullRangePx = heightPx * sensitivityFactor
     if (fullRangePx <= 0f) {
-        return startBrightness.coerceIn(BRIGHTNESS_MIN, BRIGHTNESS_MAX)
+        return startBrightness.coerceIn(BRIGHTNESS_LEVEL_MIN, BRIGHTNESS_LEVEL_MAX)
     }
-    val delta = (anchorY - currentY) / fullRangePx
-    return (startBrightness + delta).coerceIn(BRIGHTNESS_MIN, BRIGHTNESS_MAX)
+    val delta = (anchorY - currentY) / fullRangePx * (BRIGHTNESS_LEVEL_MAX - BRIGHTNESS_LEVEL_MIN)
+    return (startBrightness + delta).coerceIn(BRIGHTNESS_LEVEL_MIN, BRIGHTNESS_LEVEL_MAX)
 }
 
 /**
