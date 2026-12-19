@@ -186,7 +186,7 @@ class ReaderViewModel @Inject constructor(
         viewModelScope.launch { appPreferencesRepository.updateDayNightThemes(themes) }
     }
 
-    /** Switches this book between the day theme and the night theme. */
+    /** Switches between the day theme and the night theme, in every book. */
     fun toggleDayNight() {
         val current = preferences.value
         updatePreferences(current.copy(theme = dayNightThemes.value.toggle(current.theme)))
@@ -646,11 +646,19 @@ class ReaderViewModel @Inject constructor(
 
     fun updatePreferences(preferences: ReaderPreferences) {
         suppressSaveUntil = System.currentTimeMillis() + PREF_REFLOW_SUPPRESS_MS
+        val current = this.preferences.value
         viewModelScope.launch {
             if (bookId.isNotEmpty()) {
-                // Forks the book away from global defaults — first edit creates
-                // an override row, subsequent edits replace it.
-                bookReaderPreferencesRepository.saveOverride(bookId, preferences)
+                // The theme is one for every book: it goes to the global defaults, and
+                // changing only the theme leaves the book's own settings alone.
+                if (preferences.theme != current.theme) {
+                    readerPreferencesRepository.updateTheme(preferences.theme)
+                }
+                if (preferences.copy(theme = current.theme) != current) {
+                    // Forks the book away from global defaults — first edit creates
+                    // an override row, subsequent edits replace it.
+                    bookReaderPreferencesRepository.saveOverride(bookId, preferences)
+                }
             } else {
                 readerPreferencesRepository.updatePreferences(preferences)
             }

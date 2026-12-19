@@ -160,6 +160,11 @@ class ReaderPreferencesRepository @Inject constructor(
             )
         }
 
+    /** Sets the page theme, which every book shows: a book's own settings don't keep one. */
+    suspend fun updateTheme(theme: ReaderTheme) {
+        context.readerPreferencesDataStore.edit { prefs -> prefs[Keys.THEME] = theme.name }
+    }
+
     suspend fun updatePreferences(preferences: ReaderPreferences) {
         context.readerPreferencesDataStore.edit { prefs ->
             prefs[Keys.FONT_FAMILY] = preferences.fontFamily.name
