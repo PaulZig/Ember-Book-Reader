@@ -14,6 +14,7 @@ import com.ember.reader.core.grimmory.GrimmoryTokenManager
 import com.ember.reader.core.model.Book
 import com.ember.reader.core.model.BookFormat
 import com.ember.reader.core.model.Bookmark
+import com.ember.reader.core.model.DayNightThemes
 import com.ember.reader.core.model.Highlight
 import com.ember.reader.core.model.HighlightColor
 import com.ember.reader.core.model.PdfBookmarkPage
@@ -176,6 +177,20 @@ class ReaderViewModel @Inject constructor(
 
     val keepScreenOn: StateFlow<Boolean> = appPreferencesRepository.keepScreenOnFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    /** The day/night toggle's themes and the custom themes' colors, shared by every book. */
+    val dayNightThemes: StateFlow<DayNightThemes> = appPreferencesRepository.dayNightThemesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DayNightThemes())
+
+    fun updateDayNightThemes(themes: DayNightThemes) {
+        viewModelScope.launch { appPreferencesRepository.updateDayNightThemes(themes) }
+    }
+
+    /** Switches this book between the day theme and the night theme. */
+    fun toggleDayNight() {
+        val current = preferences.value
+        updatePreferences(current.copy(theme = dayNightThemes.value.toggle(current.theme)))
+    }
 
     private val _showTapZoneHint = MutableStateFlow(false)
     val showTapZoneHint: StateFlow<Boolean> = _showTapZoneHint.asStateFlow()

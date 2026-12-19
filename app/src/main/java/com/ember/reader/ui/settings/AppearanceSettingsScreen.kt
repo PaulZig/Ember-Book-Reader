@@ -70,6 +70,7 @@ fun AppearanceSettingsScreen(
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
     val readerDefaults by readerDefaultsViewModel.preferences.collectAsStateWithLifecycle()
     val customFonts by readerDefaultsViewModel.customFonts.collectAsStateWithLifecycle()
+    val dayNightThemes by readerDefaultsViewModel.dayNightThemes.collectAsStateWithLifecycle()
     val fontImportFailed by readerDefaultsViewModel.fontImportFailed.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val fontPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -131,7 +132,9 @@ fun AppearanceSettingsScreen(
                         preferences = readerDefaults,
                         onPreferencesChanged = readerDefaultsViewModel::updatePreferences,
                         isPdf = false,
-                        customFonts = customFonts
+                        customFonts = customFonts,
+                        dayNightThemes = dayNightThemes,
+                        onDayNightThemesChanged = readerDefaultsViewModel::updateDayNightThemes
                     )
                 }
             }

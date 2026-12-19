@@ -40,14 +40,16 @@ import com.ember.reader.ui.reader.common.DictionarySheet
 import com.ember.reader.ui.reader.common.FootnoteSheet
 import com.ember.reader.ui.reader.common.HighlightsSheet
 import com.ember.reader.ui.reader.common.NavigatorContainer
+import com.ember.reader.ui.reader.common.ReaderChromeTheme
 import com.ember.reader.ui.reader.common.ReaderPreferencesSheet
 import com.ember.reader.ui.reader.common.ReaderScaffold
-import com.ember.reader.ui.reader.common.WindowBrightness
 import com.ember.reader.ui.reader.common.ReaderUiState
 import com.ember.reader.ui.reader.common.ReaderViewModel
 import com.ember.reader.ui.reader.common.SearchSheet
 import com.ember.reader.ui.reader.common.SyncConflictDialog
 import com.ember.reader.ui.reader.common.TableOfContentsSheet
+import com.ember.reader.ui.reader.common.WindowBrightness
+import com.ember.reader.ui.reader.common.readerPageColors
 import com.ember.reader.ui.reader.common.toEpubPreferences
 import com.ember.reader.ui.reader.epub.components.AutoScrollControls
 import com.ember.reader.ui.reader.epub.components.BookmarkNameDialog
@@ -97,6 +99,9 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
     val syncConflict by viewModel.syncConflict.collectAsStateWithLifecycle()
     val pendingNavigation by viewModel.pendingNavigation.collectAsStateWithLifecycle()
     val customFonts by viewModel.customFonts.collectAsStateWithLifecycle()
+    val dayNightThemes by viewModel.dayNightThemes.collectAsStateWithLifecycle()
+    // What the page is drawn in, for the bars and the space around the page to match.
+    val pageColors = readerPageColors(preferences.theme, dayNightThemes)
     val keepScreenOn by viewModel.keepScreenOn.collectAsStateWithLifecycle()
     val showTapZoneHint by viewModel.showTapZoneHint.collectAsStateWithLifecycle()
     val autoScrolling by viewModel.autoScrolling.collectAsStateWithLifecycle()
@@ -259,172 +264,177 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
                 }
             } ?: false
 
-            ReaderScaffold(
-                title = state.book.title,
-                chromeVisible = chromeVisible,
-                currentLocator = currentLocator,
-                hasBookmarkAtCurrentPosition = hasBookmark,
-                onNavigateBack = onNavigateBack,
-                onToggleBookmark = {
-                    val removed = viewModel.toggleBookmark()
-                    if (!removed) showBookmarkDialog = true
-                },
-                onOpenBookmarks = { showBookmarks = true },
-                onOpenTableOfContents = { showToc = true },
-                onOpenPreferences = { showPreferences = true },
-                onOpenHighlights = { showHighlights = true },
-                onOpenSearch = { showSearch = true },
-                onSeekToProgression = { progression ->
-                    scope.launch {
-                        state.publication.locateProgression(progression.toDouble())?.let {
-                            navigator?.go(it)
-                        }
-                    }
-                },
-                // A page turned at a time has nothing to scroll.
-                onStartAutoScroll = if (preferences.isPaginated) null else viewModel::startAutoScroll,
-                onStartReadAloud = {
-                    scope.launch {
-                        // From the first thing on screen, not the start of the chapter.
-                        val from = navigator?.firstVisibleElementLocator() ?: navigator?.currentLocator?.value
-                        viewModel.startReadAloud(context.applicationContext as Application, from)
-                    }
-                },
-                brightness = preferences.brightness,
-                useSystemBrightness = preferences.useSystemBrightness,
-                warmDimming = preferences.warmDimming,
-                onBrightnessChange = { newBrightness ->
-                    viewModel.updatePreferences(preferences.copy(brightness = newBrightness, useSystemBrightness = false))
-                },
-                edgeBrightnessSwipe = preferences.edgeBrightnessSwipe,
-                brightnessSwipeSide = preferences.brightnessSwipeSide,
-                brightnessSwipeWidth = preferences.brightnessSwipeWidth.fraction,
-                streaming = state.streaming,
-                showProgressIndicator = preferences.showProgressIndicator,
-                overlay = {
-                    (readAloudState as? ReadAloudState.Reading)?.let { reading ->
-                        ReadAloudControls(
-                            playing = reading.playing,
-                            speed = readAloudSpeed,
-                            onPrevious = viewModel.readAloud::previousSentence,
-                            onTogglePlaying = viewModel.readAloud::togglePlaying,
-                            onNext = viewModel.readAloud::nextSentence,
-                            onSlower = { viewModel.readAloud.changeSpeed(faster = false) },
-                            onFaster = { viewModel.readAloud.changeSpeed(faster = true) },
-                            onStop = { viewModel.readAloud.stop() },
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                        )
-                    }
-                    if (autoScrolling) {
-                        AutoScrollControls(
-                            speed = autoScrollSpeed,
-                            onSlower = { viewModel.changeAutoScrollSpeed(faster = false) },
-                            onFaster = { viewModel.changeAutoScrollSpeed(faster = true) },
-                            onStop = { viewModel.stopAutoScroll(showChrome = true) },
-                            modifier = Modifier.align(Alignment.BottomCenter)
-                        )
-                    }
-                },
-            ) {
-                NavigatorContainer(
-                    key = state.publication,
-                    containerId = CONTAINER_ID,
-                    fragmentTag = FRAGMENT_TAG,
-                    fragmentClass = EpubNavigatorFragment::class.java,
-                    fragmentFactory = EpubNavigatorFactory(
-                        publication = state.publication
-                    ).createFragmentFactory(
-                        listener = linkListener,
-                        initialLocator = state.initialLocator,
-                        // Seed with the real, DataStore-backed prefs captured at
-                        // load-time so Readium doesn't render with defaults and
-                        // then reflow (which emits a shifted locator).
-                        initialPreferences = state.preferences.toEpubPreferences(customFonts),
-                        configuration = EpubNavigatorFragment.Configuration(
-                            selectionActionModeCallback = selectionCallback
-                        ).apply { declareCustomFonts(customFonts) }
-                    ),
-                    locatorFlow = { fragment ->
-                        (fragment as? EpubNavigatorFragment)?.currentLocator
+            ReaderChromeTheme(pageColors = pageColors) {
+                ReaderScaffold(
+                    title = state.book.title,
+                    chromeVisible = chromeVisible,
+                    currentLocator = currentLocator,
+                    hasBookmarkAtCurrentPosition = hasBookmark,
+                    onNavigateBack = onNavigateBack,
+                    onToggleBookmark = {
+                        val removed = viewModel.toggleBookmark()
+                        if (!removed) showBookmarkDialog = true
                     },
-                    onLocatorChanged = viewModel::onLocatorChanged,
-                    onNavigatorReady = { fragment ->
-                        val nav = fragment as? EpubNavigatorFragment ?: return@NavigatorContainer
-                        navigator = nav
-                        val manager = HighlightDecorationManager(nav, state.publication, state.spine)
-                        highlightManager = manager
-                        cfiBridge = state.spine?.let { CfiBridge.create(context, nav, it) }
-                        footnoteResolver = FootnoteResolver.create(context, nav, state.publication)
+                    onOpenBookmarks = { showBookmarks = true },
+                    onOpenTableOfContents = { showToc = true },
+                    onOpenPreferences = { showPreferences = true },
+                    onOpenHighlights = { showHighlights = true },
+                    onOpenSearch = { showSearch = true },
+                    onSeekToProgression = { progression ->
+                        scope.launch {
+                            state.publication.locateProgression(progression.toDouble())?.let {
+                                navigator?.go(it)
+                            }
+                        }
+                    },
+                    // A page turned at a time has nothing to scroll.
+                    onStartAutoScroll = if (preferences.isPaginated) null else viewModel::startAutoScroll,
+                    onToggleDayNight = viewModel::toggleDayNight,
+                    nightThemeActive = preferences.theme == dayNightThemes.nightTheme,
+                    onStartReadAloud = {
+                        scope.launch {
+                            // From the first thing on screen, not the start of the chapter.
+                            val from = navigator?.firstVisibleElementLocator() ?: navigator?.currentLocator?.value
+                            viewModel.startReadAloud(context.applicationContext as Application, from)
+                        }
+                    },
+                    brightness = preferences.brightness,
+                    useSystemBrightness = preferences.useSystemBrightness,
+                    warmDimming = preferences.warmDimming,
+                    onBrightnessChange = { newBrightness ->
+                        viewModel.updatePreferences(preferences.copy(brightness = newBrightness, useSystemBrightness = false))
+                    },
+                    edgeBrightnessSwipe = preferences.edgeBrightnessSwipe,
+                    brightnessSwipeSide = preferences.brightnessSwipeSide,
+                    brightnessSwipeWidth = preferences.brightnessSwipeWidth.fraction,
+                    streaming = state.streaming,
+                    showProgressIndicator = preferences.showProgressIndicator,
+                    overlay = {
+                        (readAloudState as? ReadAloudState.Reading)?.let { reading ->
+                            ReadAloudControls(
+                                playing = reading.playing,
+                                speed = readAloudSpeed,
+                                onPrevious = viewModel.readAloud::previousSentence,
+                                onTogglePlaying = viewModel.readAloud::togglePlaying,
+                                onNext = viewModel.readAloud::nextSentence,
+                                onSlower = { viewModel.readAloud.changeSpeed(faster = false) },
+                                onFaster = { viewModel.readAloud.changeSpeed(faster = true) },
+                                onStop = { viewModel.readAloud.stop() },
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
+                        }
+                        if (autoScrolling) {
+                            AutoScrollControls(
+                                speed = autoScrollSpeed,
+                                onSlower = { viewModel.changeAutoScrollSpeed(faster = false) },
+                                onFaster = { viewModel.changeAutoScrollSpeed(faster = true) },
+                                onStop = { viewModel.stopAutoScroll(showChrome = true) },
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            )
+                        }
+                    },
+                ) {
+                    NavigatorContainer(
+                        key = state.publication,
+                        containerId = CONTAINER_ID,
+                    backgroundColor = pageColors?.background?.toInt(),
+                        fragmentTag = FRAGMENT_TAG,
+                        fragmentClass = EpubNavigatorFragment::class.java,
+                        fragmentFactory = EpubNavigatorFactory(
+                            publication = state.publication
+                        ).createFragmentFactory(
+                            listener = linkListener,
+                            initialLocator = state.initialLocator,
+                            // Seed with the real, DataStore-backed prefs captured at
+                            // load-time so Readium doesn't render with defaults and
+                            // then reflow (which emits a shifted locator).
+                            initialPreferences = state.preferences.toEpubPreferences(customFonts, dayNightThemes),
+                            configuration = EpubNavigatorFragment.Configuration(
+                                selectionActionModeCallback = selectionCallback
+                            ).apply { declareCustomFonts(customFonts) }
+                        ),
+                        locatorFlow = { fragment ->
+                            (fragment as? EpubNavigatorFragment)?.currentLocator
+                        },
+                        onLocatorChanged = viewModel::onLocatorChanged,
+                        onNavigatorReady = { fragment ->
+                            val nav = fragment as? EpubNavigatorFragment ?: return@NavigatorContainer
+                            navigator = nav
+                            val manager = HighlightDecorationManager(nav, state.publication, state.spine)
+                            highlightManager = manager
+                            cfiBridge = state.spine?.let { CfiBridge.create(context, nav, it) }
+                            footnoteResolver = FootnoteResolver.create(context, nav, state.publication)
 
-                        // Set up selection action handler
-                        selectionActionHandler.value = { actionId ->
-                            scope.launch {
-                                val selection = manager.currentSelection() ?: return@launch
-                                // Read while the text is still selected: the dialogs
-                                // that follow clear the selection before a highlight is saved.
-                                pendingSelectionCfi = cfiBridge?.selectionCfi()
-                                Timber.d("CFI selection: %s", pendingSelectionCfi)
-                                when (actionId) {
-                                    R.id.action_highlight -> {
-                                        pendingSelection = selection
-                                        showColorPicker = true
-                                    }
-                                    R.id.action_add_note -> {
-                                        pendingSelection = selection
-                                        showAnnotationDialog = true
-                                    }
-                                    R.id.action_copy -> {
-                                        val text = selection.locator.text.highlight ?: ""
-                                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                        clipboard.setPrimaryClip(ClipData.newPlainText("highlight", text))
-                                        manager.clearSelection()
-                                    }
-                                    R.id.action_define -> {
-                                        val text = selection.locator.text.highlight ?: ""
-                                        if (text.isNotBlank()) {
-                                            // Use the first word for single-word lookup, or full text for phrases
-                                            dictionaryWord = text.trim()
+                            // Set up selection action handler
+                            selectionActionHandler.value = { actionId ->
+                                scope.launch {
+                                    val selection = manager.currentSelection() ?: return@launch
+                                    // Read while the text is still selected: the dialogs
+                                    // that follow clear the selection before a highlight is saved.
+                                    pendingSelectionCfi = cfiBridge?.selectionCfi()
+                                    Timber.d("CFI selection: %s", pendingSelectionCfi)
+                                    when (actionId) {
+                                        R.id.action_highlight -> {
+                                            pendingSelection = selection
+                                            showColorPicker = true
                                         }
-                                        manager.clearSelection()
-                                    }
-                                    R.id.action_search_web -> {
-                                        val text = selection.locator.text.highlight ?: ""
-                                        if (text.isNotBlank()) {
-                                            val searchIntent = Intent(Intent.ACTION_WEB_SEARCH).apply {
-                                                putExtra(android.app.SearchManager.QUERY, text)
+                                        R.id.action_add_note -> {
+                                            pendingSelection = selection
+                                            showAnnotationDialog = true
+                                        }
+                                        R.id.action_copy -> {
+                                            val text = selection.locator.text.highlight ?: ""
+                                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                            clipboard.setPrimaryClip(ClipData.newPlainText("highlight", text))
+                                            manager.clearSelection()
+                                        }
+                                        R.id.action_define -> {
+                                            val text = selection.locator.text.highlight ?: ""
+                                            if (text.isNotBlank()) {
+                                                // Use the first word for single-word lookup, or full text for phrases
+                                                dictionaryWord = text.trim()
                                             }
-                                            val fallbackUrl = "https://www.google.com/search?q=${java.net.URLEncoder.encode(text, "UTF-8")}"
-                                            context.launchIntentOrFallback(searchIntent, fallbackUrl)
+                                            manager.clearSelection()
                                         }
-                                        manager.clearSelection()
-                                    }
-                                    R.id.action_translate -> {
-                                        val text = selection.locator.text.highlight ?: ""
-                                        if (text.isNotBlank()) {
-                                            val translateIntent = Intent(Intent.ACTION_VIEW).apply {
-                                                data = android.net.Uri.parse("https://translate.google.com/?sl=auto&tl=en&text=${java.net.URLEncoder.encode(text, "UTF-8")}")
+                                        R.id.action_search_web -> {
+                                            val text = selection.locator.text.highlight ?: ""
+                                            if (text.isNotBlank()) {
+                                                val searchIntent = Intent(Intent.ACTION_WEB_SEARCH).apply {
+                                                    putExtra(android.app.SearchManager.QUERY, text)
+                                                }
+                                                val fallbackUrl = "https://www.google.com/search?q=${java.net.URLEncoder.encode(text, "UTF-8")}"
+                                                context.launchIntentOrFallback(searchIntent, fallbackUrl)
                                             }
-                                            context.startActivity(translateIntent)
+                                            manager.clearSelection()
                                         }
-                                        manager.clearSelection()
+                                        R.id.action_translate -> {
+                                            val text = selection.locator.text.highlight ?: ""
+                                            if (text.isNotBlank()) {
+                                                val translateIntent = Intent(Intent.ACTION_VIEW).apply {
+                                                    data = android.net.Uri.parse("https://translate.google.com/?sl=auto&tl=en&text=${java.net.URLEncoder.encode(text, "UTF-8")}")
+                                                }
+                                                context.startActivity(translateIntent)
+                                            }
+                                            manager.clearSelection()
+                                        }
                                     }
                                 }
                             }
-                        }
 
-                        // Set up decoration tap listener
-                        manager.addActivationListener { decorationId, _ ->
-                            val highlightId = decorationId.toLongOrNull() ?: return@addActivationListener
-                            editingHighlight = highlights.find { it.id == highlightId }
+                            // Set up decoration tap listener
+                            manager.addActivationListener { decorationId, _ ->
+                                val highlightId = decorationId.toLongOrNull() ?: return@addActivationListener
+                                editingHighlight = highlights.find { it.id == highlightId }
+                            }
                         }
+                    )
                     }
-                )
-                }
+            }
 
             // Apply preferences to the Readium navigator whenever they change
-            LaunchedEffect(preferences, navigator) {
+            LaunchedEffect(preferences, dayNightThemes, navigator) {
                 val nav = navigator ?: return@LaunchedEffect
-                nav.submitPreferences(preferences.toEpubPreferences(customFonts))
+                nav.submitPreferences(preferences.toEpubPreferences(customFonts, dayNightThemes))
 
                 // Remove old listeners
                 dirNavAdapter?.let { nav.removeInputListener(it) }
@@ -465,6 +475,8 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
                                 scope.launch { nav.goForward() }
                             com.ember.reader.core.model.TapZoneBehavior.TOGGLE_CHROME ->
                                 viewModel.toggleChrome()
+                            com.ember.reader.core.model.TapZoneBehavior.TOGGLE_DAY_NIGHT ->
+                                viewModel.toggleDayNight()
                             com.ember.reader.core.model.TapZoneBehavior.NOTHING -> {}
                         }
                         return true
@@ -764,6 +776,8 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
                     onPreferencesChanged = viewModel::updatePreferences,
                     onDismiss = { showPreferences = false },
                     customFonts = customFonts,
+                    dayNightThemes = dayNightThemes,
+                    onDayNightThemesChanged = viewModel::updateDayNightThemes,
                     hasOverride = hasBookOverride,
                     onResetToDefaults = viewModel::resetPreferencesToDefaults
                 )

@@ -250,6 +250,12 @@
     <string name="hyphenation">Hyphenation</string>
     <string name="publisher_styles_lock_hint">Turn off Publisher Styles to change this</string>
     <string name="theme_section">Theme</string>
+    <string name="theme_edit_colors">Edit %1$s</string>
+    <string name="day_theme">Day theme</string>
+    <string name="night_theme">Night theme</string>
+    <string name="day_theme_switch_cd">Switch to the day theme</string>
+    <string name="night_theme_switch_cd">Switch to the night theme</string>
+    <string name="theme_colors_sample">The ferry left at first light, and one by one the harbor lamps went out as the town woke up behind it.</string>
     <string name="paginated_mode">Paginated Mode</string>
     <string name="orientation_section">Orientation</string>
     <string name="tap_zones_section">Tap Zones</string>
