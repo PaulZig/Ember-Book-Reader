@@ -5,7 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ember.reader.core.fonts.CustomFont
 import com.ember.reader.core.fonts.CustomFontRepository
+import com.ember.reader.core.model.DayNightThemes
 import com.ember.reader.core.model.ReaderPreferences
+import com.ember.reader.core.repository.AppPreferencesRepository
 import com.ember.reader.core.repository.ReaderPreferencesRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -23,7 +25,8 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class ReaderDefaultsViewModel @Inject constructor(
     private val readerPreferencesRepository: ReaderPreferencesRepository,
-    private val customFontRepository: CustomFontRepository
+    private val customFontRepository: CustomFontRepository,
+    private val appPreferencesRepository: AppPreferencesRepository,
 ) : ViewModel() {
 
     val customFonts: StateFlow<List<CustomFont>> = customFontRepository.fonts
@@ -53,5 +56,12 @@ class ReaderDefaultsViewModel @Inject constructor(
 
     fun updatePreferences(prefs: ReaderPreferences) {
         viewModelScope.launch { readerPreferencesRepository.updatePreferences(prefs) }
+    }
+
+    val dayNightThemes: StateFlow<DayNightThemes> = appPreferencesRepository.dayNightThemesFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DayNightThemes())
+
+    fun updateDayNightThemes(themes: DayNightThemes) {
+        viewModelScope.launch { appPreferencesRepository.updateDayNightThemes(themes) }
     }
 }

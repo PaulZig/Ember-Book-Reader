@@ -31,8 +31,10 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.CloudQueue
+import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FormatListBulleted
+import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Search
@@ -85,6 +87,10 @@ fun ReaderScaffold(
     onStartAutoScroll: (() -> Unit)? = null,
     /** Starts reading the book aloud; null where that is not offered. */
     onStartReadAloud: (() -> Unit)? = null,
+    /** Switches between the day and night themes; null where that is not offered. */
+    onToggleDayNight: (() -> Unit)? = null,
+    /** Whether the night theme is on, which makes the toggle offer the day theme. */
+    nightThemeActive: Boolean = false,
     brightness: Float = -1f,
     onBrightnessChange: (Float) -> Unit = {},
     /** Whether dragging along the left edge changes the brightness. */
@@ -265,7 +271,9 @@ fun ReaderScaffold(
                 currentLocator = currentLocator,
                 onSeekToProgression = onSeekToProgression,
                 onStartAutoScroll = onStartAutoScroll,
-                onStartReadAloud = onStartReadAloud
+                onStartReadAloud = onStartReadAloud,
+                onToggleDayNight = onToggleDayNight,
+                nightThemeActive = nightThemeActive,
             )
         }
 
@@ -379,7 +387,9 @@ private fun ReaderBottomBar(
     currentLocator: Locator?,
     onSeekToProgression: (Float) -> Unit = {},
     onStartAutoScroll: (() -> Unit)? = null,
-    onStartReadAloud: (() -> Unit)? = null
+    onStartReadAloud: (() -> Unit)? = null,
+    onToggleDayNight: (() -> Unit)? = null,
+    nightThemeActive: Boolean = false,
 ) {
     val progression = currentLocator?.locations?.totalProgression?.toFloat() ?: 0f
     val chapterTitle = currentLocator?.title
@@ -413,6 +423,16 @@ private fun ReaderBottomBar(
                     Icon(
                         Icons.Default.RecordVoiceOver,
                         contentDescription = stringResource(R.string.read_aloud_start_cd)
+                    )
+                }
+            }
+            if (onToggleDayNight != null) {
+                IconButton(onClick = onToggleDayNight) {
+                    Icon(
+                        if (nightThemeActive) Icons.Default.LightMode else Icons.Default.DarkMode,
+                        contentDescription = stringResource(
+                            if (nightThemeActive) R.string.day_theme_switch_cd else R.string.night_theme_switch_cd
+                        )
                     )
                 }
             }

@@ -7,9 +7,11 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.ember.reader.core.model.DayNightThemes
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -50,6 +52,12 @@ class AppPreferencesRepository @Inject constructor(
         val OLED_BLACK = booleanPreferencesKey("oled_black")
         val ACCENT = stringPreferencesKey("accent")
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val DAY_THEME = stringPreferencesKey("day_theme")
+        val NIGHT_THEME = stringPreferencesKey("night_theme")
+        val CUSTOM_DAY_BACKGROUND = longPreferencesKey("custom_day_background")
+        val CUSTOM_DAY_TEXT = longPreferencesKey("custom_day_text")
+        val CUSTOM_NIGHT_BACKGROUND = longPreferencesKey("custom_night_background")
+        val CUSTOM_NIGHT_TEXT = longPreferencesKey("custom_night_text")
         val AUTO_SCROLL_SPEED = floatPreferencesKey("auto_scroll_speed")
         val AUDIOBOOK_SPEED = floatPreferencesKey("audiobook_speed")
         val AUDIOBOOK_UP_NEXT = stringPreferencesKey("audiobook_up_next")
@@ -93,6 +101,30 @@ class AppPreferencesRepository @Inject constructor(
 
     val keepScreenOnFlow: Flow<Boolean> = context.appPreferencesDataStore.data
         .map { prefs -> prefs[Keys.KEEP_SCREEN_ON] ?: false }
+
+    /** The day/night toggle's two themes and the custom themes' colors, for every book. */
+    val dayNightThemesFlow: Flow<DayNightThemes> = context.appPreferencesDataStore.data
+        .map { prefs ->
+            DayNightThemes.fromStored(
+                dayTheme = prefs[Keys.DAY_THEME],
+                nightTheme = prefs[Keys.NIGHT_THEME],
+                customDayBackground = prefs[Keys.CUSTOM_DAY_BACKGROUND],
+                customDayText = prefs[Keys.CUSTOM_DAY_TEXT],
+                customNightBackground = prefs[Keys.CUSTOM_NIGHT_BACKGROUND],
+                customNightText = prefs[Keys.CUSTOM_NIGHT_TEXT],
+            )
+        }
+
+    suspend fun updateDayNightThemes(themes: DayNightThemes) {
+        context.appPreferencesDataStore.edit { prefs ->
+            prefs[Keys.DAY_THEME] = themes.dayTheme.name
+            prefs[Keys.NIGHT_THEME] = themes.nightTheme.name
+            prefs[Keys.CUSTOM_DAY_BACKGROUND] = themes.customDay.background
+            prefs[Keys.CUSTOM_DAY_TEXT] = themes.customDay.text
+            prefs[Keys.CUSTOM_NIGHT_BACKGROUND] = themes.customNight.background
+            prefs[Keys.CUSTOM_NIGHT_TEXT] = themes.customNight.text
+        }
+    }
 
     /** The reader's auto-scroll speed in CSS pixels a second; null until one has been chosen. */
     val autoScrollSpeedFlow: Flow<Float?> = context.appPreferencesDataStore.data

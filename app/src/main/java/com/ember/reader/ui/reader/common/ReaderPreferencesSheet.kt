@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,6 +67,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.ember.reader.R
 import com.ember.reader.core.fonts.CustomFont
+import com.ember.reader.core.model.DayNightThemes
 import com.ember.reader.core.model.FontFamily
 import com.ember.reader.core.model.OrientationLock
 import com.ember.reader.core.model.PdfFitMode
@@ -84,6 +86,9 @@ fun ReaderPreferencesSheet(
     onDismiss: () -> Unit,
     isPdf: Boolean = false,
     customFonts: List<CustomFont> = emptyList(),
+    dayNightThemes: DayNightThemes = DayNightThemes(),
+    /** Saves the day/night themes and custom colors; null leaves them out of the sheet. */
+    onDayNightThemesChanged: ((DayNightThemes) -> Unit)? = null,
     hasOverride: Boolean = false,
     onResetToDefaults: (() -> Unit)? = null
 ) {
@@ -160,6 +165,8 @@ fun ReaderPreferencesSheet(
                 onPreferencesChanged = onPreferencesChanged,
                 isPdf = isPdf,
                 customFonts = customFonts,
+                dayNightThemes = dayNightThemes,
+                onDayNightThemesChanged = onDayNightThemesChanged,
                 onMarginPreviewChanged = { activeMarginSlider = it },
             )
         }
@@ -267,6 +274,9 @@ fun ReaderPreferencesContent(
     onPreferencesChanged: (ReaderPreferences) -> Unit,
     isPdf: Boolean = false,
     customFonts: List<CustomFont> = emptyList(),
+    dayNightThemes: DayNightThemes = DayNightThemes(),
+    /** Saves the day/night themes and custom colors; null leaves them out. */
+    onDayNightThemesChanged: ((DayNightThemes) -> Unit)? = null,
     onMarginPreviewChanged: (ActiveMarginSlider?) -> Unit = {},
 ) {
     var sideTouched by remember { mutableStateOf(false) }
@@ -366,8 +376,12 @@ fun ReaderPreferencesContent(
             ReaderSettingsSection(stringResource(R.string.theme_section)) {
                 ThemeSwatches(
                     selected = preferences.theme,
+                    dayNightThemes = dayNightThemes,
                     onSelect = { onPreferencesChanged(preferences.copy(theme = it)) }
                 )
+                if (onDayNightThemesChanged != null) {
+                    DayNightThemeSettings(dayNightThemes, onDayNightThemesChanged)
+                }
             }
 
             ReaderSettingsSection("Text layout") {
@@ -581,24 +595,75 @@ private fun MarginSlider(
     }
 }
 
+/**
+ * Which themes the day/night toggle switches between, and the colors of the two custom themes.
+ * Kept for the whole app, so they are the same in every book.
+ */
+@Composable
+private fun DayNightThemeSettings(
+    dayNightThemes: DayNightThemes,
+    onChanged: (DayNightThemes) -> Unit,
+) {
+    var editing by remember { mutableStateOf<ReaderTheme?>(null) }
+    Spacer(modifier = Modifier.height(8.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(ReaderTheme.CUSTOM_DAY, ReaderTheme.CUSTOM_NIGHT).forEach { theme ->
+            OutlinedButton(onClick = { editing = theme }) {
+                Text(stringResource(R.string.theme_edit_colors, theme.displayName))
+            }
+        }
+    }
+    Spacer(modifier = Modifier.height(4.dp))
+    OptionSelector(
+        label = stringResource(R.string.day_theme),
+        selected = dayNightThemes.dayTheme,
+        options = ReaderTheme.entries,
+        labelOf = { it.displayName },
+        onChanged = { onChanged(dayNightThemes.copy(dayTheme = it)) }
+    )
+    OptionSelector(
+        label = stringResource(R.string.night_theme),
+        selected = dayNightThemes.nightTheme,
+        options = ReaderTheme.entries,
+        labelOf = { it.displayName },
+        onChanged = { onChanged(dayNightThemes.copy(nightTheme = it)) }
+    )
+    editing?.let { theme ->
+        ThemeColorsDialog(
+            title = theme.displayName,
+            initial = dayNightThemes.colorsOf(theme),
+            onConfirm = { colors ->
+                onChanged(dayNightThemes.withCustomColors(theme, colors))
+                editing = null
+            },
+            onDismiss = { editing = null },
+        )
+    }
+}
+
 /** The page colour themes as "Aa" swatches; the chosen one has a ring in the accent colour. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun ThemeSwatches(selected: ReaderTheme, onSelect: (ReaderTheme) -> Unit) {
+private fun ThemeSwatches(
+    selected: ReaderTheme,
+    dayNightThemes: DayNightThemes,
+    onSelect: (ReaderTheme) -> Unit,
+) {
     FlowRow(
         horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         ReaderTheme.entries.forEach { theme ->
+            val colors = dayNightThemes.colorsOf(theme)
             val bgColor = if (theme == ReaderTheme.SYSTEM) {
                 MaterialTheme.colorScheme.surface
             } else {
-                Color(theme.backgroundColor)
+                Color(colors.background)
             }
             val fgColor = if (theme == ReaderTheme.SYSTEM) {
                 MaterialTheme.colorScheme.onSurface
             } else {
-                Color(theme.foregroundColor)
+                Color(colors.text)
             }
             val isSelected = selected == theme
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -648,6 +713,18 @@ private fun TapZoneSelector(
     selected: TapZoneBehavior,
     onChanged: (TapZoneBehavior) -> Unit
 ) {
+    OptionSelector(label, selected, TapZoneBehavior.entries, { it.displayName }, onChanged)
+}
+
+/** A labelled row whose value is picked from a dropdown of [options]. */
+@Composable
+private fun <T> OptionSelector(
+    label: String,
+    selected: T,
+    options: List<T>,
+    labelOf: (T) -> String,
+    onChanged: (T) -> Unit
+) {
     var expanded by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
@@ -668,16 +745,16 @@ private fun TapZoneSelector(
                     modifier = Modifier.padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(selected.displayName, style = MaterialTheme.typography.labelLarge)
+                    Text(labelOf(selected), style = MaterialTheme.typography.labelLarge)
                     Icon(Icons.Default.ArrowDropDown, contentDescription = null)
                 }
             }
             DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                TapZoneBehavior.entries.forEach { behavior ->
+                options.forEach { option ->
                     DropdownMenuItem(
-                        text = { Text(behavior.displayName) },
+                        text = { Text(labelOf(option)) },
                         onClick = {
-                            onChanged(behavior)
+                            onChanged(option)
                             expanded = false
                         }
                     )

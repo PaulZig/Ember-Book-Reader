@@ -1,5 +1,6 @@
 package com.ember.reader.ui.reader.common
 
+import android.graphics.Color
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
@@ -29,6 +30,8 @@ import timber.log.Timber
 fun NavigatorContainer(
     key: Any,
     containerId: Int,
+    /** Paints the space Readium leaves around the page; null leaves it clear. */
+    backgroundColor: Int? = null,
     fragmentTag: String,
     fragmentClass: Class<out Fragment>,
     fragmentFactory: FragmentFactory,
@@ -52,6 +55,7 @@ fun NavigatorContainer(
                 containerView = this
             }
         },
+        update = { view -> view.setBackgroundColor(backgroundColor ?: Color.TRANSPARENT) },
         modifier = Modifier.fillMaxSize()
     )
 

@@ -1,10 +1,12 @@
 package com.ember.reader.ui.reader.common
 
 import com.ember.reader.core.fonts.CustomFont
+import com.ember.reader.core.model.DayNightThemes
 import com.ember.reader.core.model.FontFamily
 import com.ember.reader.core.model.ReaderPreferences
 import com.ember.reader.core.model.ReaderTheme
 import com.ember.reader.core.model.TextAlign
+import com.ember.reader.core.model.ThemeColors
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Test
@@ -79,6 +81,37 @@ class PreferencesMapperTest {
         assertNull(epub.theme)
         assertEquals(custom.backgroundColor.toInt(), epub.backgroundColor!!.int)
         assertEquals(custom.foregroundColor.toInt(), epub.textColor!!.int)
+    }
+
+    @Test
+    fun `the custom night theme sends the colours the user set`() {
+        val themes = DayNightThemes(customNight = ThemeColors(background = 0xFF000000, text = 0xFFFFB000))
+        val epub = ReaderPreferences(theme = ReaderTheme.CUSTOM_NIGHT).toEpubPreferences(dayNightThemes = themes)
+
+        assertNull(epub.theme)
+        assertEquals(0xFF000000.toInt(), epub.backgroundColor!!.int)
+        assertEquals(0xFFFFB000.toInt(), epub.textColor!!.int)
+    }
+
+    @Test
+    fun `the custom day theme sends the colours the user set`() {
+        val themes = DayNightThemes(customDay = ThemeColors(background = 0xFFE4E4E4, text = 0xFF303030))
+        val epub = ReaderPreferences(theme = ReaderTheme.CUSTOM_DAY).toEpubPreferences(dayNightThemes = themes)
+
+        assertEquals(0xFFE4E4E4.toInt(), epub.backgroundColor!!.int)
+        assertEquals(0xFF303030.toInt(), epub.textColor!!.int)
+    }
+
+    @Test
+    fun `page colours follow the custom themes and leave the system theme to the app`() {
+        val themes = DayNightThemes(customNight = ThemeColors(background = 0xFF101010, text = 0xFFFF9000))
+
+        assertEquals(themes.customNight, readerPageColors(ReaderTheme.CUSTOM_NIGHT, themes))
+        assertEquals(
+            ThemeColors(ReaderTheme.AMOLED.backgroundColor, ReaderTheme.AMOLED.foregroundColor),
+            readerPageColors(ReaderTheme.AMOLED, themes),
+        )
+        assertNull(readerPageColors(ReaderTheme.SYSTEM, themes))
     }
 
     @Test

@@ -53,6 +53,7 @@ enum class TapZoneBehavior(val displayName: String) {
     PREVIOUS_PAGE("Previous Page"),
     NEXT_PAGE("Next Page"),
     TOGGLE_CHROME("Toggle Menu"),
+    TOGGLE_DAY_NIGHT("Toggle Day/Night"),
     NOTHING("Nothing")
 }
 
@@ -108,5 +109,9 @@ enum class ReaderTheme(
     DAWNLIGHT("Dawnlight", 0xFF93A1A1, 0xFF002B36),
     ROSEWOOD("Rosewood", 0xFFE5C4C8, 0xFF462F32),
     MEADOW("Meadow", 0xFFD8DEBA, 0xFF333627),
-    CRIMSON("Crimson", 0xFFDEE2E6, 0xFF343A40)
+    CRIMSON("Crimson", 0xFFDEE2E6, 0xFF343A40),
+
+    // Colors the user sets, kept in DayNightThemes; these are the defaults, for previews.
+    CUSTOM_DAY("Custom day", 0xFF303030, 0xFFE4E4E4),
+    CUSTOM_NIGHT("Custom night", 0xFFFFB000, 0xFF000000),
 }
