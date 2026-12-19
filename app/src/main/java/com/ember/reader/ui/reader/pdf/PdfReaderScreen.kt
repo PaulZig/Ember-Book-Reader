@@ -15,7 +15,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -25,6 +24,7 @@ import com.ember.reader.ui.common.ErrorScreen
 import com.ember.reader.ui.common.LoadingScreen
 import com.ember.reader.ui.reader.common.BookmarksSheet
 import com.ember.reader.ui.reader.common.NavigatorContainer
+import com.ember.reader.ui.reader.common.ReaderKeepScreenOn
 import com.ember.reader.ui.reader.common.ReaderPreferencesSheet
 import com.ember.reader.ui.reader.common.ReaderScaffold
 import com.ember.reader.ui.reader.common.ReaderUiState
@@ -85,13 +85,7 @@ fun PdfReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hil
     }
 
     // Keep screen on while reading
-    val view = LocalView.current
-    DisposableEffect(keepScreenOn) {
-        if (keepScreenOn) {
-            view.keepScreenOn = true
-        }
-        onDispose { view.keepScreenOn = false }
-    }
+    ReaderKeepScreenOn(mode = keepScreenOn, forceOn = false)
 
     // Apply orientation lock
     val context = LocalContext.current

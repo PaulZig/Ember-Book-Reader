@@ -327,6 +327,7 @@
     <string name="stat_completed">Completed</string>
     <string name="appearance">Appearance</string>
     <string name="keep_screen_on">Keep screen on while reading</string>
+    <string name="keep_screen_on_subtitle">While reading, until the book has been left untouched this long. System uses the device\'s timeout.</string>
     <string name="auto_cleanup">Auto-cleanup old downloads</string>
     <string name="auto_cleanup_hint">Remove server downloads older than 90 days</string>
     <string name="auto_download_reading">Auto-download reading books</string>

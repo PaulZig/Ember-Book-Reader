@@ -24,7 +24,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalView
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ember.reader.R
@@ -41,6 +40,7 @@ import com.ember.reader.ui.reader.common.DictionarySheet
 import com.ember.reader.ui.reader.common.FootnoteSheet
 import com.ember.reader.ui.reader.common.HighlightsSheet
 import com.ember.reader.ui.reader.common.NavigatorContainer
+import com.ember.reader.ui.reader.common.ReaderKeepScreenOn
 import com.ember.reader.ui.reader.common.ReaderPreferencesSheet
 import com.ember.reader.ui.reader.common.ReaderScaffold
 import com.ember.reader.ui.reader.common.ReaderUiState
@@ -136,15 +136,9 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
     }
 
     // Keep screen on while reading
-    val view = LocalView.current
     val speakingAloud = (readAloudState as? ReadAloudState.Reading)?.playing == true
-    DisposableEffect(keepScreenOn, autoScrolling, speakingAloud) {
-        // A page moving by itself, or being read out, gets no touches to keep the screen awake.
-        if (keepScreenOn || autoScrolling || speakingAloud) {
-            view.keepScreenOn = true
-        }
-        onDispose { view.keepScreenOn = false }
-    }
+    // A page moving by itself, or being read out, gets no touches to keep the screen awake.
+    ReaderKeepScreenOn(mode = keepScreenOn, forceOn = autoScrolling || speakingAloud)
 
     // Apply orientation lock
     val context = LocalContext.current

@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.ember.reader.core.model.KeepScreenOn
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -49,7 +50,9 @@ class AppPreferencesRepository @Inject constructor(
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val OLED_BLACK = booleanPreferencesKey("oled_black")
         val ACCENT = stringPreferencesKey("accent")
+        /** On or off, before KEEP_SCREEN_ON_MODE; read when that is not set. */
         val KEEP_SCREEN_ON = booleanPreferencesKey("keep_screen_on")
+        val KEEP_SCREEN_ON_MODE = stringPreferencesKey("keep_screen_on_mode")
         val AUTO_SCROLL_SPEED = floatPreferencesKey("auto_scroll_speed")
         val AUDIOBOOK_SPEED = floatPreferencesKey("audiobook_speed")
         val AUDIOBOOK_UP_NEXT = stringPreferencesKey("audiobook_up_next")
@@ -91,8 +94,8 @@ class AppPreferencesRepository @Inject constructor(
             } ?: AppAccent.EMBER
         }
 
-    val keepScreenOnFlow: Flow<Boolean> = context.appPreferencesDataStore.data
-        .map { prefs -> prefs[Keys.KEEP_SCREEN_ON] ?: false }
+    val keepScreenOnFlow: Flow<KeepScreenOn> = context.appPreferencesDataStore.data
+        .map { prefs -> KeepScreenOn.fromStored(prefs[Keys.KEEP_SCREEN_ON_MODE], prefs[Keys.KEEP_SCREEN_ON]) }
 
     /** The reader's auto-scroll speed in CSS pixels a second; null until one has been chosen. */
     val autoScrollSpeedFlow: Flow<Float?> = context.appPreferencesDataStore.data
@@ -186,9 +189,9 @@ class AppPreferencesRepository @Inject constructor(
         }
     }
 
-    suspend fun updateKeepScreenOn(enabled: Boolean) {
+    suspend fun updateKeepScreenOn(mode: KeepScreenOn) {
         context.appPreferencesDataStore.edit { prefs ->
-            prefs[Keys.KEEP_SCREEN_ON] = enabled
+            prefs[Keys.KEEP_SCREEN_ON_MODE] = mode.name
         }
     }
 
