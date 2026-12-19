@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import com.ember.reader.core.grimmory.GrimmoryClient
 import com.ember.reader.core.grimmory.GrimmoryTokenManager
 import com.ember.reader.core.model.DayNightThemes
+import com.ember.reader.core.model.KeepScreenOn
 import com.ember.reader.core.model.ReaderPreferences
 import com.ember.reader.core.readium.BookOpener
 import com.ember.reader.core.repository.AppPreferencesRepository
@@ -98,8 +99,8 @@ class ReaderViewModelTest {
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         every { readerPreferencesRepository.preferencesFlow } returns flowOf(ReaderPreferences())
-        every { appPreferencesRepository.keepScreenOnFlow } returns flowOf(false)
         every { appPreferencesRepository.dayNightThemesFlow } returns flowOf(DayNightThemes())
+        every { appPreferencesRepository.keepScreenOnFlow } returns flowOf(KeepScreenOn.SYSTEM)
         every { appPreferencesRepository.autoScrollSpeedFlow } returns flowOf(null)
         every { bookmarkRepository.observeByBookId(any()) } returns flowOf(emptyList())
         every { highlightRepository.observeByBookId(any()) } returns flowOf(emptyList())

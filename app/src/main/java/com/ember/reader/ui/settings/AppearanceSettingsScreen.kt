@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ember.reader.R
+import com.ember.reader.core.model.KeepScreenOn
 import com.ember.reader.core.repository.AppAccent
 import com.ember.reader.core.repository.ThemeMode
 import com.ember.reader.ui.reader.common.ReaderPreferencesContent
@@ -111,12 +112,16 @@ fun AppearanceSettingsScreen(
             }
 
             SettingsGroup(title = "Display") {
-                SettingsToggleRow(
+                SettingsDetailRow(
                     icon = Icons.Default.ScreenLockPortrait,
                     title = stringResource(R.string.keep_screen_on),
-                    subtitle = "Prevent screen timeout while reading",
-                    checked = keepScreenOn,
-                    onCheckedChange = { viewModel.updateKeepScreenOn(it) }
+                    subtitle = stringResource(R.string.keep_screen_on_subtitle)
+                )
+                SettingsChoiceChips(
+                    options = KeepScreenOn.entries,
+                    selected = keepScreenOn,
+                    onSelect = viewModel::updateKeepScreenOn,
+                    labelOf = { it.displayName }
                 )
             }
 

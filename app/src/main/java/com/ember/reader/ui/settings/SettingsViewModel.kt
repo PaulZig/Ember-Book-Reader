@@ -3,6 +3,7 @@ package com.ember.reader.ui.settings
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.ember.reader.core.grimmory.GrimmoryTokenManager
+import com.ember.reader.core.model.KeepScreenOn
 import com.ember.reader.core.model.Server
 import com.ember.reader.core.model.SyncFrequency
 import com.ember.reader.core.repository.AppAccent
@@ -48,8 +49,8 @@ class SettingsViewModel @Inject constructor(
     val accent: StateFlow<AppAccent> = appPreferencesRepository.accentFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppAccent.EMBER)
 
-    val keepScreenOn: StateFlow<Boolean> = appPreferencesRepository.keepScreenOnFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val keepScreenOn: StateFlow<KeepScreenOn> = appPreferencesRepository.keepScreenOnFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), KeepScreenOn.SYSTEM)
 
     val autoCleanup: StateFlow<Boolean> = appPreferencesRepository.autoCleanupFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
@@ -142,8 +143,8 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch { appPreferencesRepository.updateAccent(accent) }
     }
 
-    fun updateKeepScreenOn(enabled: Boolean) {
-        viewModelScope.launch { appPreferencesRepository.updateKeepScreenOn(enabled) }
+    fun updateKeepScreenOn(mode: KeepScreenOn) {
+        viewModelScope.launch { appPreferencesRepository.updateKeepScreenOn(mode) }
     }
 
     fun updateAutoCleanup(enabled: Boolean) {

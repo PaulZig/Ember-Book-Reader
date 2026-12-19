@@ -17,6 +17,7 @@ import com.ember.reader.core.model.Bookmark
 import com.ember.reader.core.model.DayNightThemes
 import com.ember.reader.core.model.Highlight
 import com.ember.reader.core.model.HighlightColor
+import com.ember.reader.core.model.KeepScreenOn
 import com.ember.reader.core.model.PdfBookmarkPage
 import com.ember.reader.core.model.ReaderPreferences
 import com.ember.reader.core.model.ReadingProgress
@@ -175,8 +176,8 @@ class ReaderViewModel @Inject constructor(
         bookReaderPreferencesRepository.observeHasOverride(bookId)
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
-    val keepScreenOn: StateFlow<Boolean> = appPreferencesRepository.keepScreenOnFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+    val keepScreenOn: StateFlow<KeepScreenOn> = appPreferencesRepository.keepScreenOnFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), KeepScreenOn.SYSTEM)
 
     /** The day/night toggle's themes and the custom themes' colors, shared by every book. */
     val dayNightThemes: StateFlow<DayNightThemes> = appPreferencesRepository.dayNightThemesFlow

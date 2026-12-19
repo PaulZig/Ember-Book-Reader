@@ -21,6 +21,7 @@ import com.ember.reader.core.repository.AppAccent
 import com.ember.reader.core.repository.AppPreferencesRepository
 import com.ember.reader.core.repository.ThemeMode
 import com.ember.reader.navigation.EmberNavHost
+import com.ember.reader.ui.reader.common.UserActivity
 import com.ember.reader.ui.theme.EmberTheme
 import com.ember.reader.ui.theme.applyAppSystemBars
 import dagger.hilt.android.AndroidEntryPoint
@@ -113,6 +114,12 @@ class MainActivity : FragmentActivity() {
             }
         }
         return super.dispatchKeyEvent(event)
+    }
+
+    override fun onUserInteraction() {
+        super.onUserInteraction()
+        // Every touch going down and every key: what the reader's idle screen timeout counts.
+        UserActivity.record()
     }
 
     companion object {
