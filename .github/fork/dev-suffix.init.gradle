@@ -1,8 +1,16 @@
 // Fork-only: install debug builds as app.ember.reader.dev beside the Play/Obtainium release.
-// Applied by the fork's dev-build workflow and .container/build.sh, so the suffix never lands
-// in a commit meant for upstream.
+// Applied by the fork's dev-build workflow, so the suffix never lands in a commit meant for
+// upstream. With DEBUG_KEYSTORE_PATH set, debug builds are signed with that keystore (Android's
+// default debug passwords), so every build can update the one already on the phone.
 allprojects {
     plugins.withId("com.android.application") {
         android.buildTypes.debug.applicationIdSuffix = ".dev"
+        def keystore = System.getenv("DEBUG_KEYSTORE_PATH")
+        if (keystore) {
+            android.signingConfigs.debug.storeFile = file(keystore)
+            android.signingConfigs.debug.storePassword = "android"
+            android.signingConfigs.debug.keyAlias = "androiddebugkey"
+            android.signingConfigs.debug.keyPassword = "android"
+        }
     }
 }

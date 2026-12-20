@@ -33,17 +33,31 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
+      # The fork has no tags; upstream's give the version name (e.g. 0.18.0-95-gabc1234).
+      - name: Fetch upstream tags
+        run: git fetch --tags --quiet https://github.com/afairgiant/Ember-Book-Reader.git
+
       # Every build is signed with the same debug key, the one already on the phone.
       # Without it each runner makes its own and the phone refuses the update.
       - name: Restore debug signing key
         run: |
-          mkdir -p ~/.android
-          echo "$DEBUG_KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          echo "$DEBUG_KEYSTORE" | base64 -d > "$RUNNER_TEMP/debug.keystore"
+          echo "DEBUG_KEYSTORE_PATH=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
         env:
           DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
 
       - name: Unit tests and debug APK
         run: ./gradlew -I .github/fork/dev-suffix.init.gradle testDebugUnitTest assembleDebug
+
+      - name: Check the signing key
+        run: |
+          apk=$(find app/build/outputs/apk/debug -name '*.apk' -type f | head -1)
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)/apksigner
+          signer=$("$apksigner" verify --print-certs "$apk" | grep -m1 SHA-256 | awk '{print $NF}')
+          echo "Signed by $signer"
+          test "$signer" = "$EXPECTED_SIGNER"
+        env:
+          EXPECTED_SIGNER: 04d802075181399d4560efaab7958df7115181b33030860602b6f82de59f7e6c
 
       - name: Publish the dev-build pre-release
         run: |
