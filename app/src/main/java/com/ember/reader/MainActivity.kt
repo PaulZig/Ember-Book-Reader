@@ -23,6 +23,7 @@ import com.ember.reader.core.repository.AppAccent
 import com.ember.reader.core.repository.AppPreferencesRepository
 import com.ember.reader.core.repository.ThemeMode
 import com.ember.reader.navigation.EmberNavHost
+import com.ember.reader.ui.reader.common.RestoredFragmentFactory
 import com.ember.reader.ui.theme.EmberTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
@@ -36,6 +37,8 @@ class MainActivity : FragmentActivity() {
     private val pendingNavRoute = mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        // Before super.onCreate, which restores the reader's navigator fragment.
+        supportFragmentManager.fragmentFactory = RestoredFragmentFactory()
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         requestNotificationPermission()
