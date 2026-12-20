@@ -67,19 +67,16 @@ fun NavigatorContainer(
         // Use post to ensure the view is attached to the window before committing
         containerView?.post {
             if (fragmentManager.isDestroyed || fragmentManager.isStateSaved) return@post
+            // A navigator already here was restored after a rotation by RestoredFragmentFactory
+            // and holds no book: replace it.
             val existing = fragmentManager.findFragmentByTag(fragmentTag)
-            if (existing != null && fragmentClass.isInstance(existing)) {
-                onNavigatorReady(existing)
-            } else {
-                fragmentManager.fragmentFactory = fragmentFactory
-                fragmentManager.commitNow {
-                    // After a rotation, the placeholder RestoredFragmentFactory put back.
-                    existing?.let { remove(it) }
-                    add(containerId, fragmentClass, null, fragmentTag)
-                }
-                fragmentManager.findFragmentByTag(fragmentTag)?.let { fragment ->
-                    onNavigatorReady(fragment)
-                }
+            fragmentManager.fragmentFactory = fragmentFactory
+            fragmentManager.commitNow {
+                existing?.let { remove(it) }
+                add(containerId, fragmentClass, null, fragmentTag)
+            }
+            fragmentManager.findFragmentByTag(fragmentTag)?.let { fragment ->
+                onNavigatorReady(fragment)
             }
 
             // Start collecting locator updates after fragment is committed
