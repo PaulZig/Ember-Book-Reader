@@ -35,7 +35,9 @@ jobs:
 
       # The fork has no tags; upstream's give the version name (e.g. 0.18.0-95-gabc1234).
       - name: Fetch upstream tags
-        run: git fetch --tags --quiet https://github.com/afairgiant/Ember-Book-Reader.git
+        run: |
+          git tag -d dev-build || true  # this workflow's own release tag, not a version
+          git fetch --tags --quiet https://github.com/afairgiant/Ember-Book-Reader.git
 
       # Every build is signed with the same debug key, the one already on the phone.
       # Without it each runner makes its own and the phone refuses the update.
