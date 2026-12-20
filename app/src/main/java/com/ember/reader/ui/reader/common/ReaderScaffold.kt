@@ -48,6 +48,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -95,6 +96,11 @@ fun ReaderScaffold(
     overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable () -> Unit
 ) {
+    // The gesture below is set up once and outlives any one composition, so it reads these
+    // through State: a drag must start from the brightness now held, and save it into the
+    // preferences as they are now, not as they were when the reader opened.
+    val currentBrightness by rememberUpdatedState(brightness)
+    val currentOnBrightnessChange by rememberUpdatedState(onBrightnessChange)
     var showBrightnessIndicator by remember { mutableStateOf(false) }
     var displayBrightness by remember { mutableFloatStateOf(if (brightness >= 0) brightness else 0.5f) }
 
@@ -137,7 +143,7 @@ fun ReaderScaffold(
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             down.consume()
-                            val startBrightness = if (brightness >= 0) brightness else 0.5f
+                            val startBrightness = if (currentBrightness >= 0) currentBrightness else 0.5f
                             var anchorY = 0f
                             var dragging = false
 
@@ -165,7 +171,7 @@ fun ReaderScaffold(
                                         heightPx = size.height.toFloat(),
                                     )
                                     displayBrightness = newBrightness
-                                    onBrightnessChange(newBrightness)
+                                    currentOnBrightnessChange(newBrightness)
                                 }
                             }
                         }
