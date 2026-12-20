@@ -1,0 +1,69 @@
+# Fork-only: builds fork/test and publishes the APK as the "dev-build" pre-release, at
+# https://github.com/PaulZig/Ember-Book-Reader/releases/download/dev-build/ember-dev.apk
+name: Dev build
+
+on:
+  push:
+    branches: [fork/test]
+  workflow_dispatch:
+
+concurrency:
+  group: dev-build
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  dev-build:
+    if: github.repository == 'PaulZig/Ember-Book-Reader'
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # The version code counts commits and the version name comes from tags: a shallow
+          # clone would give a lower version code, which the phone refuses as an update.
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # Every build is signed with the same debug key, the one already on the phone.
+      # Without it each runner makes its own and the phone refuses the update.
+      - name: Restore debug signing key
+        run: |
+          mkdir -p ~/.android
+          echo "$DEBUG_KEYSTORE" | base64 -d > ~/.android/debug.keystore
+        env:
+          DEBUG_KEYSTORE: ${{ secrets.DEBUG_KEYSTORE }}
+
+      - name: Unit tests and debug APK
+        run: ./gradlew -I .github/fork/dev-suffix.init.gradle testDebugUnitTest assembleDebug
+
+      - name: Publish the dev-build pre-release
+        run: |
+          apk=$(find app/build/outputs/apk/debug -name '*.apk' -type f | head -1)
+          cp "$apk" ember-dev.apk
+          version=$(basename "$apk" .apk)
+          gh release delete dev-build --cleanup-tag --yes || true
+          gh release create dev-build ember-dev.apk \
+            --prerelease \
+            --target "$GITHUB_SHA" \
+            --title "Dev build ($version)" \
+            --notes "Debug build of fork/test at ${GITHUB_SHA::7}. Installs as app.ember.reader.dev beside the regular Ember."
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results
+          path: |
+            app/build/reports/tests/
+            core/build/reports/tests/

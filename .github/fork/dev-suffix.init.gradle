@@ -1,0 +1,8 @@
+// Fork-only: install debug builds as app.ember.reader.dev beside the Play/Obtainium release.
+// Applied by the fork's dev-build workflow and .container/build.sh, so the suffix never lands
+// in a commit meant for upstream.
+allprojects {
+    plugins.withId("com.android.application") {
+        android.buildTypes.debug.applicationIdSuffix = ".dev"
+    }
+}
