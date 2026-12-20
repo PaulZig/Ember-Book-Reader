@@ -66,12 +66,15 @@ fun NavigatorContainer(
 
         // Use post to ensure the view is attached to the window before committing
         containerView?.post {
+            if (fragmentManager.isDestroyed || fragmentManager.isStateSaved) return@post
             val existing = fragmentManager.findFragmentByTag(fragmentTag)
-            if (existing != null) {
+            if (existing != null && fragmentClass.isInstance(existing)) {
                 onNavigatorReady(existing)
             } else {
                 fragmentManager.fragmentFactory = fragmentFactory
                 fragmentManager.commitNow {
+                    // After a rotation, the placeholder RestoredFragmentFactory put back.
+                    existing?.let { remove(it) }
                     add(containerId, fragmentClass, null, fragmentTag)
                 }
                 fragmentManager.findFragmentByTag(fragmentTag)?.let { fragment ->
@@ -96,6 +99,8 @@ fun NavigatorContainer(
 
         onDispose {
             scope.cancel()
+            // The activity is going away (a rotation, say): its fragments go with it.
+            if (fragmentManager.isDestroyed || fragmentManager.isStateSaved) return@onDispose
             fragmentManager.findFragmentByTag(fragmentTag)?.let { fragment ->
                 fragmentManager.commitNow { remove(fragment) }
             }
