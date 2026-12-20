@@ -43,6 +43,7 @@ import com.ember.reader.ui.reader.common.HighlightsSheet
 import com.ember.reader.ui.reader.common.NavigatorContainer
 import com.ember.reader.ui.reader.common.ReaderPreferencesSheet
 import com.ember.reader.ui.reader.common.ReaderScaffold
+import com.ember.reader.ui.reader.common.ReaderSystemBarsVisibility
 import com.ember.reader.ui.reader.common.ReaderUiState
 import com.ember.reader.ui.reader.common.ReaderViewModel
 import com.ember.reader.ui.reader.common.SearchSheet
@@ -148,6 +149,8 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
 
     // Apply orientation lock
     val context = LocalContext.current
+    ReaderSystemBarsVisibility(chromeVisible = chromeVisible)
+
     DisposableEffect(preferences.orientationLock) {
         val activity = context as? android.app.Activity
         if (activity != null) {
