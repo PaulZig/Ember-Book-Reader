@@ -23,6 +23,7 @@ import com.ember.reader.core.repository.ThemeMode
 import com.ember.reader.navigation.EmberNavHost
 import com.ember.reader.ui.reader.common.RestoredFragmentFactory
 import com.ember.reader.ui.reader.common.UserActivity
+import com.ember.reader.ui.reader.common.removeRestoredNavigators
 import com.ember.reader.ui.theme.EmberTheme
 import com.ember.reader.ui.theme.applyAppSystemBars
 import dagger.hilt.android.AndroidEntryPoint
@@ -40,6 +41,7 @@ class MainActivity : FragmentActivity() {
         // Before super.onCreate, which restores the reader's navigator fragment.
         supportFragmentManager.fragmentFactory = RestoredFragmentFactory()
         super.onCreate(savedInstanceState)
+        removeRestoredNavigators(supportFragmentManager)
         enableEdgeToEdge()
         requestNotificationPermission()
         handleIntent(intent)
