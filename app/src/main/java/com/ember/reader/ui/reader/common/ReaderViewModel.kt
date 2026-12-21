@@ -46,8 +46,12 @@ import com.ember.reader.core.sync.RepairSummary
 import com.ember.reader.core.sync.SourceOutcome
 import com.ember.reader.ui.reader.epub.AutoScrollSpeed
 import com.ember.reader.ui.reader.epub.ReadAloud
+import com.ember.reader.ui.reader.pdf.isLastPdfPage
+import com.ember.reader.ui.reader.pdf.lastPdfPageLocator
 import com.ember.reader.ui.reader.pdf.locatorOpeningPdfPage
 import com.ember.reader.ui.reader.pdf.locatorOpeningPdfPercentage
+import com.ember.reader.ui.reader.pdf.pdfPageAt
+import com.ember.reader.ui.reader.pdf.pdfPageShown
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
 import javax.inject.Inject
@@ -69,6 +73,7 @@ import kotlinx.coroutines.launch
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.locateProgression
+import org.readium.r2.shared.publication.services.positions
 import timber.log.Timber
 
 @HiltViewModel
@@ -206,6 +211,17 @@ class ReaderViewModel @Inject constructor(
     private val _highlights = MutableStateFlow<List<Highlight>>(emptyList())
     val highlights: StateFlow<List<Highlight>> = _highlights.asStateFlow()
 
+    /**
+     * The PDF should show its last page once the next navigator has loaded: it was opened on
+     * it, or the screen rotated while on it. No locator gets there (see PdfLastPage), so the
+     * screen jumps there itself and clears this. Kept here so it outlives a rotation.
+     */
+    var pdfLastPagePending: Boolean = false
+
+    /** A PDF's last page as a locator, which its navigator never reports (see PdfLastPage). */
+    var pdfLastPageLocator: Locator? = null
+        private set
+
     private val _currentLocator = MutableStateFlow<Locator?>(null)
     val currentLocator: StateFlow<Locator?> = _currentLocator.asStateFlow()
 
@@ -220,6 +236,10 @@ class ReaderViewModel @Inject constructor(
     private var publication: Publication? = null
     private var book: Book? = null
     private var progressSaveJob: Job? = null
+
+    /** The save started on ON_PAUSE, which the push on ON_STOP waits for. */
+    private var pauseSaveJob: Job? = null
+    private var readerStopped = false
     private var sessionPauseJob: Job? = null
     private var sessionStartTime: java.time.Instant? = null
     private var sessionStartProgress: Float = 0f
@@ -292,6 +312,19 @@ class ReaderViewModel @Inject constructor(
         // and the page says where it is more surely than the reader's own locator does.
         targetLocatorJson?.let(PdfBookmarkPage::of)?.let { page ->
             pub.locatorOpeningPdfPage(page)?.let { initialLocator = it }
+        }
+        // No locator opens a PDF's last page (see PdfLastPage): the screen goes there itself.
+        if (loadedBook.format == BookFormat.PDF) {
+            val pageCount = pub.positions().size
+            // Opened at a bookmark or highlight: only its own page counts, never where the book
+            // was left (a bookmark from before pages were kept has none, and opens by locator).
+            val targetPage = if (targetLocatorJson != null) {
+                PdfBookmarkPage.of(targetLocatorJson)
+            } else {
+                localProgress?.takeIf { it.percentage > 0f }?.let { pdfPageAt(it.percentage, pageCount) }
+            }
+            pdfLastPagePending = targetPage != null && isLastPdfPage(targetPage, pageCount)
+            pdfLastPageLocator = pub.lastPdfPageLocator()
         }
 
         // Wait for the real (DataStore-backed) preferences before handing the
@@ -683,7 +716,7 @@ class ReaderViewModel @Inject constructor(
     /** Save current progress immediately. Called on Activity pause (screen lock, app background). */
     fun saveCurrentProgress() {
         val locator = _currentLocator.value ?: return
-        viewModelScope.launch { saveProgress(locator) }
+        pauseSaveJob = viewModelScope.launch { saveProgress(locator) }
     }
 
     /**
@@ -695,7 +728,35 @@ class ReaderViewModel @Inject constructor(
     fun saveProgressLatest(locator: Locator) {
         progressSaveJob?.cancel()
         _currentLocator.value = locator
-        applicationScope.launch { saveProgress(locator) }
+        pauseSaveJob = applicationScope.launch { saveProgress(locator) }
+    }
+
+    /**
+     * The reader has left the screen without being closed: the app went to the background,
+     * the screen was locked, or another screen opened over it. The position is pushed now,
+     * as it is on close, since the app may be killed in the background and never closed.
+     * Called on ON_STOP, after ON_PAUSE has started saving the position.
+     */
+    fun onReaderStopped() {
+        readerStopped = true
+        val save = pauseSaveJob
+        applicationScope.launch {
+            save?.join()
+            pushProgressOnClose()
+        }
+    }
+
+    /**
+     * The reader is back on screen after [onReaderStopped]. Another device may have read on
+     * in the meantime, so the server is asked again, as on open. Called on ON_START.
+     */
+    fun onReaderRestarted() {
+        if (!readerStopped) return
+        readerStopped = false
+        val loadedBook = book ?: return
+        viewModelScope.launch {
+            pullRemoteProgressOnOpen(loadedBook, readingProgressRepository.getByBookId(bookId))
+        }
     }
 
     /**
@@ -762,14 +823,9 @@ class ReaderViewModel @Inject constructor(
             val totalProg = locator.locations.totalProgression
             when {
                 totalProg != null && totalPages != null && totalPages > 0 -> {
-                    // Derive page from totalProgression and convert to page-based %
-                    val lastPageStart = (totalPages - 1).toFloat() / totalPages
-                    val currentPage = if (totalProg.toFloat() >= lastPageStart - 0.01f) {
-                        totalPages
-                    } else {
-                        kotlin.math.ceil(totalProg.toFloat() * totalPages)
-                            .toInt().coerceIn(1, totalPages)
-                    }
+                    // The page the navigator shows (1.0 for the last page, which Ember reports
+                    // itself: see PdfLastPage), as a page-based percentage.
+                    val currentPage = pdfPageShown(totalProg, totalPages)
                     if (totalPages <= 1) {
                         1f
                     } else {
@@ -826,6 +882,7 @@ class ReaderViewModel @Inject constructor(
         readAloud.stop()
         // Cancel any pending grace timer — we'll record immediately below
         sessionPauseJob?.cancel()
+        val stoppedBeforeClose = readerStopped
 
         _currentLocator.value?.let { locator ->
             // Determine if there's an unrecorded session segment
@@ -840,7 +897,8 @@ class ReaderViewModel @Inject constructor(
             // ViewModel without blocking the main thread or leaking via GlobalScope.
             applicationScope.launch {
                 saveProgress(locator)
-                pushProgressOnClose()
+                // Leaving the reader stops it first, and that pushed the same position.
+                if (!stoppedBeforeClose) pushProgressOnClose()
                 if (startTime != null && endTime != null) {
                     recordReadingSessionSegment(startTime, endTime)
                 }

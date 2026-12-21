@@ -116,6 +116,7 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
 
     // Save progress and manage reading session on lifecycle changes
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val activity = LocalContext.current as? android.app.Activity
     DisposableEffect(lifecycleOwner) {
         val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
             when (event) {
@@ -131,6 +132,11 @@ fun EpubReaderScreen(onNavigateBack: () -> Unit, viewModel: ReaderViewModel = hi
                     viewModel.stopAutoScroll()
                     viewModel.onSessionPause()
                 }
+                // A rotation stops and restarts the activity too; the reader stays open,
+                // so there is nothing to push now, nor to pull when it starts again.
+                androidx.lifecycle.Lifecycle.Event.ON_STOP ->
+                    if (activity?.isChangingConfigurations != true) viewModel.onReaderStopped()
+                androidx.lifecycle.Lifecycle.Event.ON_START -> viewModel.onReaderRestarted()
                 androidx.lifecycle.Lifecycle.Event.ON_RESUME -> {
                     viewModel.onSessionResume()
                 }

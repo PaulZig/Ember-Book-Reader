@@ -10,6 +10,7 @@ import com.ember.reader.core.grimmory.GrimmoryClient
 import com.ember.reader.core.grimmory.GrimmoryFullBook
 import com.ember.reader.core.grimmory.GrimmoryTokenManager
 import com.ember.reader.core.grimmory.ReadStatus
+import com.ember.reader.core.grimmory.toBookDetail
 import com.ember.reader.core.hardcover.HardcoverBookDetail
 import com.ember.reader.core.hardcover.HardcoverClient
 import com.ember.reader.core.hardcover.HardcoverTokenManager
@@ -30,7 +31,6 @@ import com.ember.reader.ui.organize.OrganizeFilesViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -106,6 +106,9 @@ class BookDetailViewModel @Inject constructor(
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
+    /** Server id and Grimmory book id that [loadServer] last ran for from the book observer. */
+    private var loadedServerKey: Pair<Long, Long?>? = null
+
     fun dismissMessage() {
         _message.value = null
     }
@@ -137,7 +140,17 @@ class BookDetailViewModel @Inject constructor(
         viewModelScope.launch {
             bookRepository.observeById(bookId).collect { book ->
                 _book.value = book
-                book?.serverId?.let { loadServer(it) }
+                // Room re-emits this book on every write to the books table, even an
+                // unrelated one. Loading the server detail writes to that table itself
+                // (the series' other books are upserted), so reloading on every emission
+                // loops forever. Load again only when the book moves to another server or
+                // Grimmory book; refreshFromServer() covers explicit reloads.
+                val serverId = book?.serverId
+                val serverKey = serverId?.let { it to book?.grimmoryBookId }
+                if (serverId != null && serverKey != loadedServerKey) {
+                    loadedServerKey = serverKey
+                    loadServer(serverId)
+                }
                 book?.let { loadHardcoverData(it) }
             }
         }
@@ -162,22 +175,18 @@ class BookDetailViewModel @Inject constructor(
         // Fetch full detail from Grimmory if available
         val grimmoryBookId = _book.value?.grimmoryBookId
         if (srv.isGrimmory && grimmoryTokenManager.isLoggedIn(srv.id) && grimmoryBookId != null) {
-            coroutineScope {
-                launch {
-                    grimmoryClient.getBookDetail(srv.url, srv.id, grimmoryBookId).onSuccess { detail ->
-                        _readStatus.value = detail.readStatus
-                        _grimmoryDetail.value = detail
-                        val seriesName = detail.seriesName ?: _book.value?.series
-                        if (seriesName != null) {
-                            loadSeriesBooks(srv, seriesName)
-                        }
+            // One request feeds both: the detail card and Organize Files' full record.
+            grimmoryAppClient.getBookDetailFull(srv.url, srv.id, grimmoryBookId, withDescription = true)
+                .onSuccess { fullBook ->
+                    val detail = fullBook.toBookDetail()
+                    _grimmoryFullBook.value = fullBook
+                    _readStatus.value = detail.readStatus
+                    _grimmoryDetail.value = detail
+                    val seriesName = detail.seriesName ?: _book.value?.series
+                    if (seriesName != null) {
+                        loadSeriesBooks(srv, seriesName)
                     }
                 }
-                launch {
-                    grimmoryAppClient.getBookDetailFull(srv.url, srv.id, grimmoryBookId)
-                        .onSuccess { fullBook -> _grimmoryFullBook.value = fullBook }
-                }
-            }
         }
     }
 

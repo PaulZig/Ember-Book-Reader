@@ -95,10 +95,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     testOptions {
         unitTests.all { it.useJUnitPlatform() }
         unitTests.isReturnDefaultValues = true
@@ -152,6 +148,9 @@ dependencies {
     implementation(libs.fragment.ktx)
 
     // Readium
+    // The PDF view Readium's Pdfium navigator draws with (already in the app through Readium):
+    // its exact page and jumpTo reach the last page, which the navigator's locators can't.
+    compileOnly(libs.android.pdf.viewer)
     implementation(libs.readium.shared)
     implementation(libs.readium.streamer)
     implementation(libs.readium.navigator)
@@ -197,4 +196,10 @@ dependencies {
     debugImplementation(libs.compose.ui.test.manifest)
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test.junit4)
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
