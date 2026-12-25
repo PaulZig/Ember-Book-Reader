@@ -44,8 +44,11 @@ import com.ember.reader.core.sync.RepairSummary
 import com.ember.reader.core.sync.SourceOutcome
 import com.ember.reader.ui.reader.epub.AutoScrollSpeed
 import com.ember.reader.ui.reader.epub.ReadAloud
+import com.ember.reader.ui.reader.pdf.legacyPdfPageOf
 import com.ember.reader.ui.reader.pdf.locatorOpeningPdfPage
 import com.ember.reader.ui.reader.pdf.locatorOpeningPdfPercentage
+import com.ember.reader.ui.reader.pdf.pdfPageOf
+import com.ember.reader.ui.reader.pdf.pdfPercentageOf
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.File
 import javax.inject.Inject
@@ -67,6 +70,7 @@ import kotlinx.coroutines.launch
 import org.readium.r2.shared.publication.Locator
 import org.readium.r2.shared.publication.Publication
 import org.readium.r2.shared.publication.services.locateProgression
+import org.readium.r2.shared.publication.services.positions
 import timber.log.Timber
 
 @HiltViewModel
@@ -204,6 +208,10 @@ class ReaderViewModel @Inject constructor(
     private var publication: Publication? = null
     private var book: Book? = null
     private var progressSaveJob: Job? = null
+
+    /** The save started on ON_PAUSE, which the push on ON_STOP waits for. */
+    private var pauseSaveJob: Job? = null
+    private var readerStopped = false
     private var sessionPauseJob: Job? = null
     private var sessionStartTime: java.time.Instant? = null
     private var sessionStartProgress: Float = 0f
@@ -253,18 +261,16 @@ class ReaderViewModel @Inject constructor(
         val spine = viewModelScope.async(Dispatchers.Default) { pub.loadEpubSpine() }
 
         val localProgress = readingProgressRepository.getByBookId(bookId)
-        // Try to restore position from saved Readium locator first,
-        // fall back to converting percentage → locator if no locator saved
-        // (happens when progress was pulled from server without locator data)
-        var initialLocator = localProgress?.locatorJson?.toLocator()
-        if (initialLocator == null && localProgress != null && localProgress.percentage > 0f) {
-            // A PDF's percentage counts pages its own way, and its navigator opens the page
-            // before the position it is given; locateProgression would land a page early.
-            initialLocator = if (loadedBook.format == BookFormat.PDF) {
-                pub.locatorOpeningPdfPercentage(localProgress.percentage)
-            } else {
-                pub.locateProgression(localProgress.percentage.toDouble())
-            }
+        var initialLocator = if (loadedBook.format == BookFormat.PDF) {
+            // A PDF opens at the page its percentage stands for, never its saved locator: one
+            // saved under Readium 3.1.2 is a page out, and nothing tells it from a newer one.
+            // The percentage was always worked out from the page on screen.
+            localProgress?.takeIf { it.percentage > 0f }?.let { pub.locatorOpeningPdfPercentage(it.percentage) }
+        } else {
+            // The saved Readium locator first; the percentage when there is none (progress
+            // pulled from the server comes without one).
+            localProgress?.locatorJson?.toLocator()
+                ?: localProgress?.takeIf { it.percentage > 0f }?.let { pub.locateProgression(it.percentage.toDouble()) }
         }
 
         // Asked to open at a bookmark or highlight: that comes before where the book was
@@ -272,10 +278,14 @@ class ReaderViewModel @Inject constructor(
         // reader is sent on to its CFI once the chapter is up.
         val targetLocatorJson = targetLocatorJson()
         targetLocatorJson?.toLocator(pub, spine.await())?.let { initialLocator = it }
-        // A PDF bookmark is opened by its page: one from the server has no locator to open,
-        // and the page says where it is more surely than the reader's own locator does.
-        targetLocatorJson?.let(PdfBookmarkPage::of)?.let { page ->
-            pub.locatorOpeningPdfPage(page)?.let { initialLocator = it }
+        // A PDF bookmark is opened by its page: one from the server has no locator to open.
+        // One from before pages were kept has a Readium 3.1.2 locator, a page out; its page is
+        // worked out the old way (see legacyPdfPageOf).
+        if (targetLocatorJson != null && loadedBook.format == BookFormat.PDF) {
+            val page = PdfBookmarkPage.of(targetLocatorJson)
+                ?: targetLocatorJson.toLocator()?.locations?.totalProgression
+                    ?.let { legacyPdfPageOf(it, pub.positions().size) }
+            page?.let { pub.locatorOpeningPdfPage(it) }?.let { initialLocator = it }
         }
 
         // Wait for the real (DataStore-backed) preferences before handing the
@@ -459,6 +469,14 @@ class ReaderViewModel @Inject constructor(
         noteSessionStartLocation()
         scheduleSaveProgress(locator)
     }
+
+    /**
+     * The preferences to build a navigator with: those captured when the book loaded, or, once
+     * reading has begun (a navigator rebuilt after a rotation), the ones in use now. A navigator
+     * built with others reflows when the current ones are submitted, and moves off the page.
+     */
+    fun readingPreferences(state: ReaderUiState.Ready): ReaderPreferences =
+        if (_currentLocator.value != null) preferences.value else state.preferences
 
     private fun currentSessionLocation(): String? =
         sessionLocation(book?.format, _currentLocator.value, positionCfi?.second)
@@ -651,7 +669,7 @@ class ReaderViewModel @Inject constructor(
     /** Save current progress immediately. Called on Activity pause (screen lock, app background). */
     fun saveCurrentProgress() {
         val locator = _currentLocator.value ?: return
-        viewModelScope.launch { saveProgress(locator) }
+        pauseSaveJob = viewModelScope.launch { saveProgress(locator) }
     }
 
     /**
@@ -663,7 +681,35 @@ class ReaderViewModel @Inject constructor(
     fun saveProgressLatest(locator: Locator) {
         progressSaveJob?.cancel()
         _currentLocator.value = locator
-        applicationScope.launch { saveProgress(locator) }
+        pauseSaveJob = applicationScope.launch { saveProgress(locator) }
+    }
+
+    /**
+     * The reader has left the screen without being closed: the app went to the background,
+     * the screen was locked, or another screen opened over it. The position is pushed now,
+     * as it is on close, since the app may be killed in the background and never closed.
+     * Called on ON_STOP, after ON_PAUSE has started saving the position.
+     */
+    fun onReaderStopped() {
+        readerStopped = true
+        val save = pauseSaveJob
+        applicationScope.launch {
+            save?.join()
+            pushProgressOnClose()
+        }
+    }
+
+    /**
+     * The reader is back on screen after [onReaderStopped]. Another device may have read on
+     * in the meantime, so the server is asked again, as on open. Called on ON_START.
+     */
+    fun onReaderRestarted() {
+        if (!readerStopped) return
+        readerStopped = false
+        val loadedBook = book ?: return
+        viewModelScope.launch {
+            pullRemoteProgressOnOpen(loadedBook, readingProgressRepository.getByBookId(bookId))
+        }
     }
 
     /**
@@ -723,30 +769,11 @@ class ReaderViewModel @Inject constructor(
     }
 
     private suspend fun saveProgress(locator: Locator) {
-        // For PDFs, use page-based progress: (currentPage + 1) / totalPages
-        // totalProgression reports start-of-page which means last page never reaches 100%
-        val percentage = if (book?.format == com.ember.reader.core.model.BookFormat.PDF) {
-            val totalPages = publication?.metadata?.numberOfPages
-            val totalProg = locator.locations.totalProgression
-            when {
-                totalProg != null && totalPages != null && totalPages > 0 -> {
-                    // Derive page from totalProgression and convert to page-based %
-                    val lastPageStart = (totalPages - 1).toFloat() / totalPages
-                    val currentPage = if (totalProg.toFloat() >= lastPageStart - 0.01f) {
-                        totalPages
-                    } else {
-                        kotlin.math.ceil(totalProg.toFloat() * totalPages)
-                            .toInt().coerceIn(1, totalPages)
-                    }
-                    if (totalPages <= 1) {
-                        1f
-                    } else {
-                        ((currentPage - 1).toFloat() / (totalPages - 1)).coerceIn(0f, 1f)
-                    }
-                }
-                // Last resort
-                else -> locator.toPercentage()
-            }
+        // A PDF's percentage goes by page, (page - 1) / (pages - 1), so its last page is 100%:
+        // Readium's progression is where a page starts, and the last page's is below 1.
+        val totalPages = publication?.metadata?.numberOfPages
+        val percentage = if (book?.format == BookFormat.PDF && totalPages != null && totalPages > 0) {
+            pdfPercentageOf(pdfPageOf(locator, totalPages), totalPages)
         } else {
             locator.toPercentage()
         }
@@ -794,6 +821,7 @@ class ReaderViewModel @Inject constructor(
         readAloud.stop()
         // Cancel any pending grace timer — we'll record immediately below
         sessionPauseJob?.cancel()
+        val stoppedBeforeClose = readerStopped
 
         _currentLocator.value?.let { locator ->
             // Determine if there's an unrecorded session segment
@@ -808,7 +836,8 @@ class ReaderViewModel @Inject constructor(
             // ViewModel without blocking the main thread or leaking via GlobalScope.
             applicationScope.launch {
                 saveProgress(locator)
-                pushProgressOnClose()
+                // Leaving the reader stops it first, and that pushed the same position.
+                if (!stoppedBeforeClose) pushProgressOnClose()
                 if (startTime != null && endTime != null) {
                     recordReadingSessionSegment(startTime, endTime)
                 }

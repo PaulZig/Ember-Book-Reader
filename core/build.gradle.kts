@@ -1,6 +1,5 @@
 plugins {
     alias(libs.plugins.android.library)
-    alias(libs.plugins.kotlin.android)
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.hilt)
@@ -9,7 +8,7 @@ plugins {
 
 android {
     namespace = "com.ember.reader.core"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         minSdk = 28
@@ -26,10 +25,6 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    kotlinOptions {
-        jvmTarget = "17"
-    }
-
     testOptions {
         unitTests.all { it.useJUnitPlatform() }
         unitTests {
@@ -39,7 +34,7 @@ android {
 
     sourceSets {
         getByName("test") {
-            assets.srcDirs("$projectDir/schemas")
+            assets.directories += "$projectDir/schemas"
         }
     }
 
@@ -102,6 +97,7 @@ dependencies {
 
     // Testing
     testImplementation(libs.junit.jupiter)
+    testRuntimeOnly(libs.junit.platform.launcher)
     testRuntimeOnly(libs.junit.vintage.engine)
     testImplementation(libs.junit4)
     testImplementation(libs.mockk)
@@ -114,4 +110,10 @@ dependencies {
     testImplementation(libs.androidx.test.core)
     testImplementation("net.sf.kxml:kxml2:2.3.0")
     testImplementation("org.json:json:20231013")
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17)
+    }
 }
