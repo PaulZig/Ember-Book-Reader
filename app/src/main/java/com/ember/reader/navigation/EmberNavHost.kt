@@ -1,5 +1,6 @@
 package com.ember.reader.navigation
 
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -12,6 +13,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -161,8 +163,13 @@ fun EmberNavHost(
     val inServerCatalog = currentRoute?.startsWith("catalog/") == true ||
         currentRoute?.startsWith("library/") == true
     val showBottomBar = currentRoute in bottomNavRoutes || inServerCatalog
+    // The EPUB and PDF readers hide the system bars while reading (ReaderSystemBarsVisibility)
+    // and take the whole screen: padding for the bars would resize the page, and reflow its
+    // text, each time they show or hide. The reader's own bars pad for them.
+    val fullScreenReader = currentRoute == Routes.EPUB_READER || currentRoute == Routes.PDF_READER
 
     Scaffold(
+        contentWindowInsets = if (fullScreenReader) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
         bottomBar = {
             if (showBottomBar) {
                 NavigationBar(
