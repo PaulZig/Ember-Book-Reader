@@ -1,5 +1,7 @@
-# Fork-only: builds fork/test and publishes the APK as the "dev-build" pre-release, at
-# https://github.com/PaulZig/Ember-Book-Reader/releases/download/dev-build/ember-dev.apk
+# Fork-only: builds fork/test and publishes the APK as a release tagged with its version name
+# (e.g. 0.21.0-34-ge060ace), replacing the previous one. A new tag per build lets Obtainium see
+# each update. The newest APK is always at
+# https://github.com/PaulZig/Ember-Book-Reader/releases/latest/download/ember-dev.apk
 name: Dev build
 
 on:
@@ -33,10 +35,11 @@ jobs:
 
       - uses: gradle/actions/setup-gradle@v4
 
-      # The fork has no tags; upstream's give the version name (e.g. 0.18.0-95-gabc1234).
+      # Upstream's tags give the version name (e.g. 0.18.0-95-gabc1234). The fork's own tags are
+      # earlier dev releases, not versions: drop them so git describe counts from upstream's.
       - name: Fetch upstream tags
         run: |
-          git tag -d dev-build || true  # this workflow's own release tag, not a version
+          git tag -l | xargs -r git tag -d >/dev/null
           git fetch --tags --quiet https://github.com/afairgiant/Ember-Book-Reader.git
 
       # Every build is signed with the same debug key, the one already on the phone.
@@ -61,17 +64,23 @@ jobs:
         env:
           EXPECTED_SIGNER: 04d802075181399d4560efaab7958df7115181b33030860602b6f82de59f7e6c
 
-      - name: Publish the dev-build pre-release
+      # Tags avoid a leading "v": upstream's release workflow, which the fork also has, runs on v* tags.
+      - name: Publish the dev release
         run: |
           apk=$(find app/build/outputs/apk/debug -name '*.apk' -type f | head -1)
           cp "$apk" ember-dev.apk
           version=$(basename "$apk" .apk)
-          gh release delete dev-build --cleanup-tag --yes || true
-          gh release create dev-build ember-dev.apk \
-            --prerelease \
+          version=${version#ember-}
+          gh release delete "$version" --cleanup-tag --yes 2>/dev/null || true
+          gh release create "$version" ember-dev.apk \
+            --latest \
             --target "$GITHUB_SHA" \
-            --title "Dev build ($version)" \
+            --title "Dev build $version" \
             --notes "Debug build of fork/test at ${GITHUB_SHA::7}. Installs as app.ember.reader.dev beside the regular Ember."
+          # Keep only this build's release.
+          gh release list --limit 100 --json tagName --jq '.[].tagName' |
+            { grep -vx -e "$version" -e 'v.*' || true; } |
+            while read -r tag; do gh release delete "$tag" --cleanup-tag --yes; done
         env:
           GH_TOKEN: ${{ github.token }}
 
