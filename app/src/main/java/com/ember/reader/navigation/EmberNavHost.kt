@@ -247,6 +247,9 @@ fun EmberNavHost(
                     onUploadBook = { bookId, serverId ->
                         navController.navigate(Routes.upload(serverId, bookId))
                     },
+                    onEditMetadata = { bookId ->
+                        navController.navigate(Routes.editMetadata(bookId))
+                    },
                 )
             }
 
@@ -451,6 +454,14 @@ fun EmberNavHost(
                     },
                     onEditMetadata = { bookId ->
                         navController.navigate(Routes.editMetadata(bookId))
+                    },
+                    onUploadBook = { bookId, serverId ->
+                        navController.navigate(Routes.upload(serverId, bookId))
+                    },
+                    onReplaceWith = { bookId ->
+                        navController.navigate(Routes.bookDetail(bookId)) {
+                            popUpTo(Routes.BOOK_DETAIL) { inclusive = true }
+                        }
                     },
                     metadataSaved = metadataSaved,
                     onMetadataSavedConsumed = {

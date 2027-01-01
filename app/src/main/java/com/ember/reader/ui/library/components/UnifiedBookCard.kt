@@ -46,6 +46,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ember.reader.R
+import com.ember.reader.ui.book.components.BookActionsMenuItems
+import com.ember.reader.ui.book.components.BookMenuItem
 import com.ember.reader.core.model.Book
 import com.ember.reader.core.repository.ServerAppearance
 import com.ember.reader.ui.common.BookCoverImage
@@ -197,11 +199,9 @@ fun UnifiedBookCard(
     info: CardInfoToggles = CardInfoToggles(),
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
-    onDelete: () -> Unit = {},
-    onRelink: (() -> Unit)? = null,
-    onUpload: (() -> Unit)? = null,
-    onPullProgress: (() -> Unit)? = null,
-    onPushProgress: (() -> Unit)? = null
+    /** The book menu's items, see [com.ember.reader.ui.book.components.bookMenuItems]. */
+    menuItems: List<BookMenuItem> = emptyList(),
+    onMenuSelect: (BookMenuItem) -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val coverShape = RoundedCornerShape(14.dp)
@@ -256,48 +256,10 @@ fun UnifiedBookCard(
                         expanded = showMenu,
                         onDismissRequest = { showMenu = false }
                     ) {
-                        if (onRelink != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.relink_to_server)) },
-                                onClick = {
-                                    showMenu = false
-                                    onRelink()
-                                }
-                            )
-                        }
-                        if (onUpload != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.upload_to_grimmory)) },
-                                onClick = {
-                                    showMenu = false
-                                    onUpload()
-                                }
-                            )
-                        }
-                        if (onPullProgress != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.pull_progress)) },
-                                onClick = {
-                                    showMenu = false
-                                    onPullProgress()
-                                }
-                            )
-                        }
-                        if (onPushProgress != null) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.push_progress)) },
-                                onClick = {
-                                    showMenu = false
-                                    onPushProgress()
-                                }
-                            )
-                        }
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.delete)) },
-                            onClick = {
-                                showMenu = false
-                                onDelete()
-                            }
+                        BookActionsMenuItems(
+                            items = menuItems,
+                            onSelect = onMenuSelect,
+                            onDismiss = { showMenu = false },
                         )
                     }
                 }
@@ -381,11 +343,9 @@ fun UnifiedBookListRow(
     info: CardInfoToggles = CardInfoToggles(),
     onClick: () -> Unit,
     onLongClick: () -> Unit = {},
-    onDelete: () -> Unit = {},
-    onRelink: (() -> Unit)? = null,
-    onUpload: (() -> Unit)? = null,
-    onPullProgress: (() -> Unit)? = null,
-    onPushProgress: (() -> Unit)? = null
+    /** The book menu's items, see [com.ember.reader.ui.book.components.bookMenuItems]. */
+    menuItems: List<BookMenuItem> = emptyList(),
+    onMenuSelect: (BookMenuItem) -> Unit = {},
 ) {
     var showMenu by remember { mutableStateOf(false) }
     val coverWidth = if (compact) 0.dp else 44.dp
@@ -476,48 +436,10 @@ fun UnifiedBookListRow(
                     expanded = showMenu,
                     onDismissRequest = { showMenu = false }
                 ) {
-                    if (onRelink != null) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.relink_to_server)) },
-                            onClick = {
-                                showMenu = false
-                                onRelink()
-                            }
-                        )
-                    }
-                    if (onUpload != null) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.upload_to_grimmory)) },
-                            onClick = {
-                                showMenu = false
-                                onUpload()
-                            }
-                        )
-                    }
-                    if (onPullProgress != null) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.pull_progress)) },
-                            onClick = {
-                                showMenu = false
-                                onPullProgress()
-                            }
-                        )
-                    }
-                    if (onPushProgress != null) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.push_progress)) },
-                            onClick = {
-                                showMenu = false
-                                onPushProgress()
-                            }
-                        )
-                    }
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.delete)) },
-                        onClick = {
-                            showMenu = false
-                            onDelete()
-                        }
+                    BookActionsMenuItems(
+                        items = menuItems,
+                        onSelect = onMenuSelect,
+                        onDismiss = { showMenu = false },
                     )
                 }
             }
