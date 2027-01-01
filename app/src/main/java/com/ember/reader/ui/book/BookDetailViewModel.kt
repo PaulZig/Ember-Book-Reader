@@ -57,7 +57,8 @@ class BookDetailViewModel @Inject constructor(
     val organizeFilesViewModelFactory: OrganizeFilesViewModel.Factory,
     serverAppearanceResolver: ServerAppearanceResolver,
     @ApplicationContext private val context: Context,
-    private val appPreferencesRepository: AppPreferencesRepository
+    private val appPreferencesRepository: AppPreferencesRepository,
+    private val bookActions: BookActions,
 ) : ViewModel() {
 
     private val bookId: String = savedStateHandle["bookId"] ?: ""
@@ -75,6 +76,51 @@ class BookDetailViewModel @Inject constructor(
 
     private val _book = MutableStateFlow<Book?>(null)
     val book: StateFlow<Book?> = _book.asStateFlow()
+
+    /** Every server set up, for the book menu's choice of server. */
+    val servers: StateFlow<List<Server>> = serverRepository.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Where the page goes once the book menu has changed the book: the id of the book it now
+     * is (relinked to a server's copy), or "" when it is gone (deleted). Null stays put.
+     */
+    private val _leaveTo = MutableStateFlow<String?>(null)
+    val leaveTo: StateFlow<String?> = _leaveTo.asStateFlow()
+
+    fun pullProgress() {
+        val book = _book.value ?: return
+        viewModelScope.launch { _message.value = bookActions.pullProgress(book) }
+    }
+
+    fun pushProgress() {
+        val book = _book.value ?: return
+        viewModelScope.launch { _message.value = bookActions.pushProgress(book) }
+    }
+
+    /** Set while the menu relinks the book, whose row then goes away before its new id is known. */
+    private var relinking = false
+
+    fun relink(serverId: Long) {
+        relinking = true
+        viewModelScope.launch {
+            val result = bookActions.relink(bookId, serverId)
+            _message.value = result.message
+            result.bookId?.let { _leaveTo.value = it }
+            relinking = false
+        }
+    }
+
+    fun delete() {
+        viewModelScope.launch {
+            bookActions.delete(bookId)
+            _leaveTo.value = ""
+        }
+    }
+
+    fun showMessage(message: String) {
+        _message.value = message
+    }
 
     private val _server = MutableStateFlow<Server?>(null)
     val server: StateFlow<Server?> = _server.asStateFlow()
@@ -139,6 +185,10 @@ class BookDetailViewModel @Inject constructor(
         }
         viewModelScope.launch {
             bookRepository.observeById(bookId).collect { book ->
+                // Gone from under the page: relinked to its server copy after an upload, say.
+                if (book == null && _book.value != null && _leaveTo.value == null && !relinking) {
+                    _leaveTo.value = ""
+                }
                 _book.value = book
                 // Room re-emits this book on every write to the books table, even an
                 // unrelated one. Loading the server detail writes to that table itself

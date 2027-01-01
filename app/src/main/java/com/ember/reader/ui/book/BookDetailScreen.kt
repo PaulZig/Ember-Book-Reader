@@ -46,16 +46,23 @@ import com.ember.reader.core.grimmory.ReadStatus
 import com.ember.reader.core.model.Book
 import com.ember.reader.core.model.BookFormat
 import com.ember.reader.ui.book.components.BookAboutCard
+import com.ember.reader.ui.book.components.BookActionsMenuItems
 import com.ember.reader.ui.book.components.BookCoverBackdrop
 import com.ember.reader.ui.book.components.BookDetailActionButtons
 import com.ember.reader.ui.book.components.BookDetailHero
 import com.ember.reader.ui.book.components.BookInfoCard
 import com.ember.reader.ui.book.components.BookMarksSection
+import com.ember.reader.ui.book.components.BookMenuDialogs
+import com.ember.reader.ui.book.components.BookMenuHandler
+import com.ember.reader.ui.book.components.BookMenuItem
 import com.ember.reader.ui.book.components.BookRatingsCard
 import com.ember.reader.ui.book.components.BookReadStatusCard
 import com.ember.reader.ui.book.components.BookSeriesCarousel
 import com.ember.reader.ui.book.components.BookServerInfoCard
 import com.ember.reader.ui.book.components.FullscreenCoverOverlay
+import com.ember.reader.ui.book.components.bookMenuItems
+import com.ember.reader.ui.book.components.rememberBookMenuState
+import com.ember.reader.ui.book.components.shareBookFile
 import com.ember.reader.ui.organize.OrganizeFilesSheet
 import com.ember.reader.ui.reader.common.ReaderTarget
 import kotlinx.coroutines.launch
@@ -70,6 +77,10 @@ fun BookDetailScreen(
     onOpenBookDetail: (bookId: String) -> Unit = {},
     onOpenLibrary: (serverId: Long, libraryId: Long) -> Unit = { _, _ -> },
     onEditMetadata: (bookId: String) -> Unit = {},
+    /** Opens the upload screen with the book [bookId] as the file, to [serverId]. */
+    onUploadBook: (bookId: String, serverId: Long) -> Unit = { _, _ -> },
+    /** Shows the book [bookId] in place of this page, for a book relinked to its server copy. */
+    onReplaceWith: (bookId: String) -> Unit = onOpenBookDetail,
     metadataSaved: Boolean = false,
     onMetadataSavedConsumed: () -> Unit = {},
     viewModel: BookDetailViewModel = hiltViewModel(),
@@ -91,7 +102,37 @@ fun BookDetailScreen(
     val isRefreshing by viewModel.isRefreshing.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
-    var showOrganizeSheet by remember { mutableStateOf(false) }
+    val servers by viewModel.servers.collectAsStateWithLifecycle()
+    val leaveTo by viewModel.leaveTo.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val bookMenuState = rememberBookMenuState()
+    val menuHandler = remember(viewModel) {
+        object : BookMenuHandler {
+            override fun editMetadata(book: Book) = onEditMetadata(book.id)
+            override fun toggleUpNext(book: Book) = viewModel.toggleUpNext()
+            override fun pullProgress(book: Book) = viewModel.pullProgress()
+            override fun pushProgress(book: Book) = viewModel.pushProgress()
+            override fun relink(book: Book, serverId: Long) = viewModel.relink(serverId)
+            override fun upload(book: Book, serverId: Long) = onUploadBook(book.id, serverId)
+            override fun delete(book: Book) = viewModel.delete()
+            override fun organized(message: String) {
+                viewModel.showMessage(message)
+                viewModel.refreshFromServer()
+            }
+        }
+    }
+    val openMenuItem: (Book, BookMenuItem) -> Unit = { menuBook, item ->
+        bookMenuState.select(item, menuBook, server, servers, context, menuHandler)
+    }
+
+    // The book was deleted, or relinked and now goes by its server copy's id.
+    LaunchedEffect(leaveTo) {
+        when (val target = leaveTo) {
+            null -> Unit
+            "" -> onNavigateBack()
+            else -> onReplaceWith(target)
+        }
+    }
 
     LaunchedEffect(message) {
         message?.let {
@@ -122,12 +163,9 @@ fun BookDetailScreen(
             if (currentBook == null) {
                 BookDetailTopRow(
                     book = null,
-                    canOrganize = false,
+                    menuItems = emptyList(),
                     onNavigateBack = onNavigateBack,
-                    onEditMetadata = onEditMetadata,
-                    inUpNext = inUpNext,
-                    onToggleUpNext = viewModel::toggleUpNext,
-                    onOrganize = {},
+                    onMenuSelect = {},
                 )
                 Box(
                     modifier = Modifier.fillMaxSize(),
@@ -151,12 +189,9 @@ fun BookDetailScreen(
                             Column {
                                 BookDetailTopRow(
                                     book = currentBook,
-                                    canOrganize = server?.canMoveOrganizeFiles == true && grimmoryDetail != null,
+                                    menuItems = bookMenuItems(currentBook, server, servers, inUpNext),
                                     onNavigateBack = onNavigateBack,
-                                    onEditMetadata = onEditMetadata,
-                    inUpNext = inUpNext,
-                    onToggleUpNext = viewModel::toggleUpNext,
-                                    onOrganize = { showOrganizeSheet = true },
+                                    onMenuSelect = { openMenuItem(currentBook, it) },
                                 )
                                 BookDetailHero(
                                     book = currentBook,
@@ -291,43 +326,21 @@ fun BookDetailScreen(
         }
     }
 
-    if (showOrganizeSheet) {
-        val currentServer = server
-        val currentDetail = grimmoryDetail
-        if (currentServer != null && currentDetail != null) {
-            val organizeVm = remember(currentDetail.id) {
-                viewModel.organizeFilesViewModelFactory.create(
-                    baseUrl = currentServer.url,
-                    serverId = currentServer.id,
-                    bookIds = listOf(currentDetail.id),
-                )
-            }
-            OrganizeFilesSheet(
-                viewModel = organizeVm,
-                onDismiss = { showOrganizeSheet = false },
-                onSuccess = { count, libName ->
-                    val plural = if (count == 1) "book" else "books"
-                    scope.launch { snackbarHostState.showSnackbar("Moved $count $plural to $libName") }
-                    viewModel.refreshFromServer()
-                    showOrganizeSheet = false
-                },
-            )
-        } else {
-            showOrganizeSheet = false
-        }
-    }
+    BookMenuDialogs(
+        state = bookMenuState,
+        servers = servers,
+        organizeFactory = viewModel.organizeFilesViewModelFactory,
+        handler = menuHandler,
+    )
 }
 
 /** Back, the book's menu and share. It scrolls with the page instead of staying pinned. */
 @Composable
 private fun BookDetailTopRow(
     book: Book?,
-    canOrganize: Boolean,
+    menuItems: List<BookMenuItem>,
     onNavigateBack: () -> Unit,
-    onEditMetadata: (bookId: String) -> Unit,
-    onOrganize: () -> Unit,
-    inUpNext: Boolean = false,
-    onToggleUpNext: () -> Unit = {},
+    onMenuSelect: (BookMenuItem) -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -349,65 +362,18 @@ private fun BookDetailTopRow(
                     expanded = menuOpen,
                     onDismissRequest = { menuOpen = false },
                 ) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.edit_metadata)) },
-                        onClick = {
-                            menuOpen = false
-                            onEditMetadata(book.id)
-                        },
+                    BookActionsMenuItems(
+                        items = menuItems,
+                        onSelect = onMenuSelect,
+                        onDismiss = { menuOpen = false },
                     )
-                    if (book.format == BookFormat.AUDIOBOOK) {
-                        DropdownMenuItem(
-                            text = {
-                                Text(
-                                    stringResource(
-                                        if (inUpNext) R.string.up_next_remove_from else R.string.up_next_add_to
-                                    )
-                                )
-                            },
-                            onClick = {
-                                menuOpen = false
-                                onToggleUpNext()
-                            },
-                        )
-                    }
-                    if (canOrganize) {
-                        DropdownMenuItem(
-                            text = { Text("Organize file…") },
-                            onClick = {
-                                menuOpen = false
-                                onOrganize()
-                            },
-                        )
-                    }
                 }
             }
         }
         val localPath = book?.localPath
         if (book?.isDownloaded == true && localPath != null) {
             val context = LocalContext.current
-            IconButton(onClick = {
-                val file = java.io.File(localPath)
-                if (file.exists()) {
-                    val uri = androidx.core.content.FileProvider.getUriForFile(
-                        context,
-                        "${context.packageName}.fileprovider",
-                        file,
-                    )
-                    val mimeType = when (book.format) {
-                        BookFormat.PDF -> "application/pdf"
-                        BookFormat.EPUB -> "application/epub+zip"
-                        else -> "*/*"
-                    }
-                    val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
-                        type = mimeType
-                        putExtra(android.content.Intent.EXTRA_STREAM, uri)
-                        putExtra(android.content.Intent.EXTRA_SUBJECT, book.title)
-                        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
-                    }
-                    context.startActivity(android.content.Intent.createChooser(shareIntent, null))
-                }
-            }) {
+            IconButton(onClick = { shareBookFile(context, book) }) {
                 Icon(Icons.Default.Share, contentDescription = stringResource(R.string.share_book))
             }
         }

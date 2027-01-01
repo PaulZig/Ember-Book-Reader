@@ -53,12 +53,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.ember.reader.R
+import com.ember.reader.core.model.Book
 import com.ember.reader.core.model.BookFormat
 import com.ember.reader.core.repository.LibraryDensity
 import com.ember.reader.core.repository.LibraryFormat
@@ -66,6 +68,11 @@ import com.ember.reader.core.repository.LibraryGroupBy
 import com.ember.reader.core.repository.LibrarySourceFilter
 import com.ember.reader.core.repository.LibraryStatus
 import com.ember.reader.core.repository.LibraryViewMode
+import com.ember.reader.ui.book.components.BookMenuDialogs
+import com.ember.reader.ui.book.components.BookMenuHandler
+import com.ember.reader.ui.book.components.BookMenuItem
+import com.ember.reader.ui.book.components.bookMenuItems
+import com.ember.reader.ui.book.components.rememberBookMenuState
 import com.ember.reader.ui.library.components.CardInfoToggles
 import com.ember.reader.ui.library.components.ContinueReadingCarousel
 import com.ember.reader.ui.library.components.LibraryFilterSheet
@@ -88,6 +95,7 @@ fun LocalLibraryScreen(
     onOpenBookDetail: (bookId: String) -> Unit = {},
     /** Opens the upload screen with the library's book [bookId] as the file, to [serverId]. */
     onUploadBook: (bookId: String, serverId: Long) -> Unit = { _, _ -> },
+    onEditMetadata: (bookId: String) -> Unit = {},
     viewModel: LocalLibraryViewModel = hiltViewModel()
 ) {
     val viewState by viewModel.viewState.collectAsStateWithLifecycle()
@@ -105,18 +113,21 @@ fun LocalLibraryScreen(
     var searchActive by rememberSaveable { mutableStateOf(false) }
     var filterSheetVisible by remember { mutableStateOf(false) }
     var layoutSheetVisible by remember { mutableStateOf(false) }
-    var relinkBookId by remember { mutableStateOf<String?>(null) }
-    var uploadBookId by remember { mutableStateOf<String?>(null) }
-    // A book on the device only, not tied to a server, can go to any Grimmory server.
-    val grimmoryServers = servers.filter { it.isGrimmory }
-    val uploadServers = { book: com.ember.reader.core.model.Book ->
-        if (book.serverId == null && book.localPath != null && book.format != BookFormat.AUDIOBOOK) {
-            grimmoryServers
-        } else {
-            emptyList()
+    val upNext by viewModel.upNext.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val bookMenuState = rememberBookMenuState()
+    val menuHandler = remember(viewModel) {
+        object : BookMenuHandler {
+            override fun editMetadata(book: Book) = onEditMetadata(book.id)
+            override fun toggleUpNext(book: Book) = viewModel.toggleUpNext(book.id)
+            override fun pullProgress(book: Book) = viewModel.pullBookProgress(book)
+            override fun pushProgress(book: Book) = viewModel.pushBookProgress(book)
+            override fun relink(book: Book, serverId: Long) = viewModel.relinkBook(book.id, serverId)
+            override fun upload(book: Book, serverId: Long) = onUploadBook(book.id, serverId)
+            override fun delete(book: Book) = viewModel.deleteBook(book.id)
+            override fun organized(message: String) = viewModel.showMessage(message)
         }
     }
-    var deleteBookId by remember { mutableStateOf<String?>(null) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -292,18 +303,19 @@ fun LocalLibraryScreen(
                     }
                 },
                 onBookLongClick = { book -> viewModel.toggleSelection(book.id) },
-                onBookDelete = { book -> deleteBookId = book.id },
-                onBookRelink = { book ->
-                    if (book.serverId == null && servers.isNotEmpty()) relinkBookId = book.id
+                menuItems = { book ->
+                    bookMenuItems(book, servers.firstOrNull { it.id == book.serverId }, servers, book.id in upNext)
                 },
-                canRelink = { book -> book.serverId == null && servers.isNotEmpty() },
-                onBookUpload = { book ->
-                    val targets = uploadServers(book)
-                    if (targets.size == 1) onUploadBook(book.id, targets.single().id) else uploadBookId = book.id
+                onMenuSelect = { book, item ->
+                    bookMenuState.select(
+                        item = item,
+                        book = book,
+                        server = servers.firstOrNull { it.id == book.serverId },
+                        servers = servers,
+                        context = context,
+                        handler = menuHandler,
+                    )
                 },
-                canUpload = { book -> uploadServers(book).isNotEmpty() },
-                onPullProgress = { book -> viewModel.pullBookProgress(book) },
-                onPushProgress = { book -> viewModel.pushBookProgress(book) },
                 modifier = Modifier.weight(1f)
             )
         }
@@ -333,77 +345,12 @@ fun LocalLibraryScreen(
             )
         }
 
-        relinkBookId?.let { bookId ->
-            AlertDialog(
-                onDismissRequest = { relinkBookId = null },
-                title = { Text(stringResource(R.string.relink_title)) },
-                text = {
-                    Column {
-                        Text(stringResource(R.string.relink_prompt))
-                        Spacer(modifier = Modifier.height(12.dp))
-                        servers.forEach { server ->
-                            TextButton(
-                                onClick = {
-                                    viewModel.relinkBook(bookId, server.id)
-                                    relinkBookId = null
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text(server.name) }
-                        }
-                    }
-                },
-                confirmButton = {},
-                dismissButton = {
-                    TextButton(onClick = { relinkBookId = null }) { Text(stringResource(R.string.cancel)) }
-                }
-            )
-        }
-
-        uploadBookId?.let { bookId ->
-            AlertDialog(
-                onDismissRequest = { uploadBookId = null },
-                title = { Text(stringResource(R.string.upload_to_grimmory)) },
-                text = {
-                    Column {
-                        Text(stringResource(R.string.upload_to_grimmory_prompt))
-                        Spacer(modifier = Modifier.height(12.dp))
-                        grimmoryServers.forEach { server ->
-                            TextButton(
-                                onClick = {
-                                    onUploadBook(bookId, server.id)
-                                    uploadBookId = null
-                                },
-                                modifier = Modifier.fillMaxWidth()
-                            ) { Text(server.name) }
-                        }
-                    }
-                },
-                confirmButton = {},
-                dismissButton = {
-                    TextButton(onClick = { uploadBookId = null }) { Text(stringResource(R.string.cancel)) }
-                }
-            )
-        }
-
-        deleteBookId?.let { bookId ->
-            val bookTitle = viewState.items
-                .filterIsInstance<LibraryListItem.BookEntry>()
-                .firstOrNull { it.book.id == bookId }?.book?.title ?: "this book"
-            AlertDialog(
-                onDismissRequest = { deleteBookId = null },
-                title = { Text(stringResource(R.string.delete_book_title)) },
-                text = { Text(stringResource(R.string.delete_book_message, bookTitle)) },
-                confirmButton = {
-                    TextButton(onClick = {
-                        viewModel.deleteBook(bookId)
-                        deleteBookId = null
-                    }) { Text(stringResource(R.string.delete), color = MaterialTheme.colorScheme.error) }
-                },
-                dismissButton = {
-                    TextButton(onClick = { deleteBookId = null }) { Text(stringResource(R.string.cancel)) }
-                }
-            )
-        }
+        BookMenuDialogs(
+            state = bookMenuState,
+            servers = servers,
+            organizeFactory = viewModel.organizeFilesViewModelFactory,
+            handler = menuHandler,
+        )
 
         if (showBatchDeleteConfirm) {
             AlertDialog(
@@ -444,13 +391,8 @@ private fun LibraryContent(
     onGroupClick: (String) -> Unit,
     onBookClick: (com.ember.reader.core.model.Book) -> Unit,
     onBookLongClick: (com.ember.reader.core.model.Book) -> Unit,
-    onBookDelete: (com.ember.reader.core.model.Book) -> Unit,
-    onBookRelink: (com.ember.reader.core.model.Book) -> Unit,
-    canRelink: (com.ember.reader.core.model.Book) -> Boolean,
-    onBookUpload: (com.ember.reader.core.model.Book) -> Unit,
-    canUpload: (com.ember.reader.core.model.Book) -> Boolean,
-    onPullProgress: (com.ember.reader.core.model.Book) -> Unit,
-    onPushProgress: (com.ember.reader.core.model.Book) -> Unit,
+    menuItems: (com.ember.reader.core.model.Book) -> List<BookMenuItem>,
+    onMenuSelect: (com.ember.reader.core.model.Book, BookMenuItem) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val continueReading = showContinueReading && viewState.inProgress.isNotEmpty()
@@ -497,27 +439,8 @@ private fun LibraryContent(
                                 info = cardInfo,
                                 onClick = { onBookClick(book) },
                                 onLongClick = { onBookLongClick(book) },
-                                onDelete = { onBookDelete(book) },
-                                onRelink = if (canRelink(book)) {
-                                    { onBookRelink(book) }
-                                } else {
-                                    null
-                                },
-                                onUpload = if (canUpload(book)) {
-                                    { onBookUpload(book) }
-                                } else {
-                                    null
-                                },
-                                onPullProgress = if (book.serverId != null) {
-                                    { onPullProgress(book) }
-                                } else {
-                                    null
-                                },
-                                onPushProgress = if (book.serverId != null) {
-                                    { onPushProgress(book) }
-                                } else {
-                                    null
-                                }
+                                menuItems = menuItems(book),
+                                onMenuSelect = { onMenuSelect(book, it) },
                             )
                         }
                     }
@@ -570,27 +493,8 @@ private fun LibraryContent(
                                     info = cardInfo,
                                     onClick = { onBookClick(book) },
                                     onLongClick = { onBookLongClick(book) },
-                                    onDelete = { onBookDelete(book) },
-                                    onRelink = if (canRelink(book)) {
-                                        { onBookRelink(book) }
-                                    } else {
-                                        null
-                                    },
-                                    onUpload = if (canUpload(book)) {
-                                        { onBookUpload(book) }
-                                    } else {
-                                        null
-                                    },
-                                    onPullProgress = if (book.serverId != null) {
-                                        { onPullProgress(book) }
-                                    } else {
-                                        null
-                                    },
-                                    onPushProgress = if (book.serverId != null) {
-                                        { onPushProgress(book) }
-                                    } else {
-                                        null
-                                    }
+                                    menuItems = menuItems(book),
+                                    onMenuSelect = { onMenuSelect(book, it) },
                                 )
                             }
                         }

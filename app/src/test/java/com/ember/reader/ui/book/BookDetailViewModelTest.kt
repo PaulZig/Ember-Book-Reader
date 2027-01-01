@@ -4,9 +4,9 @@ import androidx.lifecycle.SavedStateHandle
 import com.ember.reader.core.grimmory.GrimmoryAppBook
 import com.ember.reader.core.grimmory.GrimmoryAppClient
 import com.ember.reader.core.grimmory.GrimmoryAppPage
+import com.ember.reader.core.grimmory.GrimmoryClient
 import com.ember.reader.core.grimmory.GrimmoryFullBook
 import com.ember.reader.core.grimmory.GrimmoryFullBookMetadata
-import com.ember.reader.core.grimmory.GrimmoryClient
 import com.ember.reader.core.grimmory.GrimmoryTokenManager
 import com.ember.reader.core.hardcover.HardcoverTokenManager
 import com.ember.reader.core.model.Book
@@ -83,6 +83,7 @@ class BookDetailViewModelTest {
         every { bookRepository.observeById(dracula.id) } returns bookEmissions
         coEvery { bookRepository.getById(dracula.id) } returns dracula
         coEvery { serverRepository.getById(1L) } returns server
+        every { serverRepository.observeAll() } returns flowOf(listOf(server))
         every { readingProgressRepository.observeByBookId(any()) } returns flowOf(null)
         every { bookmarkRepository.observeByBookId(any()) } returns flowOf(emptyList())
         every { highlightRepository.observeByBookId(any()) } returns flowOf(emptyList())
@@ -137,6 +138,7 @@ class BookDetailViewModelTest {
         serverAppearanceResolver = serverAppearanceResolver,
         context = mockk(relaxed = true),
         appPreferencesRepository = appPreferencesRepository,
+        bookActions = mockk(relaxed = true),
     )
 
     @Test

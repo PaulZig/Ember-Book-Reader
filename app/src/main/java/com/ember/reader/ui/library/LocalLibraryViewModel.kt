@@ -3,8 +3,6 @@ import android.content.Context
 import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.ember.reader.core.grimmory.GrimmoryAuthExpiredException
-import com.ember.reader.core.grimmory.GrimmoryHttpException
 import com.ember.reader.core.model.Book
 import com.ember.reader.core.model.BookFormat
 import com.ember.reader.core.model.Server
@@ -13,21 +11,19 @@ import com.ember.reader.core.repository.LibraryDensity
 import com.ember.reader.core.repository.LibraryFormat
 import com.ember.reader.core.repository.LibraryGroupBy
 import com.ember.reader.core.repository.LibraryPreferencesRepository
-import com.ember.reader.core.repository.LocalBookImporter
 import com.ember.reader.core.repository.LibraryPrefs
 import com.ember.reader.core.repository.LibrarySortKey
 import com.ember.reader.core.repository.LibrarySourceFilter
 import com.ember.reader.core.repository.LibraryStatus
 import com.ember.reader.core.repository.LibraryViewMode
+import com.ember.reader.core.repository.LocalBookImporter
 import com.ember.reader.core.repository.ReadingProgressRepository
 import com.ember.reader.core.repository.ServerAppearance
 import com.ember.reader.core.repository.ServerAppearanceResolver
 import com.ember.reader.core.repository.ServerRepository
-import com.ember.reader.core.sync.ProgressSyncManager
-import com.ember.reader.core.sync.PushResult
-import com.ember.reader.core.sync.SkipReason
-import com.ember.reader.core.sync.SourceOutcome
+import com.ember.reader.ui.book.BookActions
 import com.ember.reader.ui.common.friendlyErrorMessage
+import com.ember.reader.ui.organize.OrganizeFilesViewModel
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
@@ -35,7 +31,6 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import javax.inject.Inject
-import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -91,9 +86,10 @@ class LocalLibraryViewModel @Inject constructor(
     private val bookRepository: BookRepository,
     private val serverRepository: ServerRepository,
     private val readingProgressRepository: ReadingProgressRepository,
-    private val progressSyncManager: ProgressSyncManager,
     private val prefsRepo: LibraryPreferencesRepository,
     private val localBookImporter: LocalBookImporter,
+    private val bookActions: BookActions,
+    val organizeFilesViewModelFactory: OrganizeFilesViewModel.Factory,
     serverAppearanceResolver: ServerAppearanceResolver
 ) : ViewModel() {
 
@@ -497,7 +493,7 @@ class LocalLibraryViewModel @Inject constructor(
                 if (serverId == null) continue
                 val server = serverRepository.getById(serverId) ?: continue
                 for (book in serverBooks) {
-                    val result = pullProgressForBook(book, server)
+                    val result = bookActions.pullProgressFrom(book, server.id)
                     if (result.isNotBlank()) synced++
                 }
             }
@@ -506,112 +502,34 @@ class LocalLibraryViewModel @Inject constructor(
     }
 
     fun deleteBook(bookId: String) {
-        viewModelScope.launch { bookRepository.deleteBook(bookId) }
+        viewModelScope.launch { bookActions.delete(bookId) }
     }
 
     fun pullBookProgress(book: Book) {
-        val serverId = book.serverId ?: return
-        viewModelScope.launch {
-            val server = serverRepository.getById(serverId) ?: return@launch
-            val result = pullProgressForBook(book, server)
-            _operationResult.value = if (result.isNotBlank()) "Pulled$result" else "No remote progress found"
-        }
+        viewModelScope.launch { _operationResult.value = bookActions.pullProgress(book) }
     }
 
     fun pushBookProgress(book: Book) {
-        val serverId = book.serverId ?: return
-        viewModelScope.launch {
-            val server = serverRepository.getById(serverId) ?: return@launch
-            val progress = readingProgressRepository.getByBookId(book.id)
-            if (progress == null || progress.percentage <= 0f) {
-                _operationResult.value = "No local progress to push"
-                return@launch
-            }
-            val result = progressSyncManager.pushProgress(server, book)
-            _operationResult.value = describePushResult(result, progress.percentage)
-        }
-    }
-
-    /**
-     * Surface per-channel outcomes so the user can see *what* synced. Collapsing
-     * this to a single "Pushed to server" message hides real failures
-     * (e.g. Grimmory succeeded but kosync silently 401'd) and leaves the user
-     * thinking they're in sync when they aren't.
-     */
-    private fun describePushResult(result: PushResult, percentage: Float): String {
-        val pct = (percentage * 100).roundToInt()
-        if (result.allSkipped) return "No sync channel available for this book"
-
-        val kosyncLabel = channelLabel("kosync", result.kosync)
-        val grimmoryLabel = channelLabel("Grimmory", result.grimmory)
-
-        return when {
-            result.anySucceeded && !result.anyFailed -> {
-                // Clean success across any non-skipped channels.
-                val synced = listOfNotNull(
-                    if (result.kosync is SourceOutcome.Ok) "kosync" else null,
-                    if (result.grimmory is SourceOutcome.Ok) "Grimmory" else null
-                ).joinToString(" + ")
-                val skippedNote = listOfNotNull(
-                    (result.kosync as? SourceOutcome.Skipped)?.let { "kosync ${skipReasonText(it.reason)}" },
-                    (result.grimmory as? SourceOutcome.Skipped)?.let { "Grimmory ${skipReasonText(it.reason)}" }
-                ).joinToString("; ")
-                if (skippedNote.isBlank()) "Pushed $pct% to $synced" else "Pushed $pct% to $synced ($skippedNote)"
-            }
-            result.anySucceeded && result.anyFailed -> "Pushed $pct% — $kosyncLabel, $grimmoryLabel"
-            result.allFailed -> "Push failed: ${errorText(result.firstActionableError())}"
-            else -> "Push failed"
-        }
-    }
-
-    private fun channelLabel(name: String, outcome: SourceOutcome<*>): String = when (outcome) {
-        is SourceOutcome.Ok -> "$name OK"
-        is SourceOutcome.Skipped -> "$name ${skipReasonText(outcome.reason)}"
-        is SourceOutcome.Failure -> "$name failed (${errorText(outcome.error)})"
-    }
-
-    private fun skipReasonText(reason: SkipReason): String = when (reason) {
-        SkipReason.NoLocalProgress -> "nothing to push"
-        SkipReason.NoFileHash -> "skipped (not downloaded locally)"
-        SkipReason.NoKosyncCreds -> "not configured"
-        SkipReason.KosyncDisabled -> "disabled"
-        SkipReason.NoGrimmoryBookId -> "not linked"
-        SkipReason.ServerNotGrimmory -> "not available"
-        SkipReason.GrimmoryNotLoggedIn -> "sign in required"
-    }
-
-    private fun errorText(error: Throwable?): String = when (error) {
-        is GrimmoryAuthExpiredException -> "session expired, sign in again"
-        is GrimmoryHttpException -> "server error ${error.statusCode}"
-        null -> "unknown error"
-        else -> error.message?.takeIf {
-            it.isNotBlank()
-        } ?: error::class.simpleName.orEmpty().ifBlank { "unknown error" }
-    }
-
-    private suspend fun pullProgressForBook(book: Book, server: Server): String {
-        val remote = progressSyncManager.pullBestProgress(server, book) ?: return ""
-        readingProgressRepository.applyRemoteProgress(remote.progress)
-        return " (${(remote.progress.percentage * 100).roundToInt()}% from ${remote.source})"
+        viewModelScope.launch { _operationResult.value = bookActions.pushProgress(book) }
     }
 
     fun relinkBook(bookId: String, serverId: Long) {
         viewModelScope.launch {
             _operationResult.value = "Searching..."
-            val match = bookRepository.findRelinkMatches(bookId, serverId)
-            if (match != null) {
-                bookRepository.relinkToServerBook(bookId, match.serverBookId).onFailure {
-                    _operationResult.value = "Couldn't link: ${it.message}"
-                    return@launch
-                }
-                val book = bookRepository.getById(match.serverBookId)
-                val server = serverRepository.getById(match.serverId)
-                val progressMsg = if (book != null && server != null) pullProgressForBook(book, server) else ""
-                _operationResult.value = "Linked to ${match.serverName}$progressMsg"
-            } else {
-                _operationResult.value = "No matching book found on this server"
-            }
+            _operationResult.value = bookActions.relink(bookId, serverId).message
         }
+    }
+
+    /** The ids of the audiobooks queued in the player's Up Next. */
+    val upNext: StateFlow<Set<String>> = bookActions.upNext
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+    fun toggleUpNext(bookId: String) {
+        viewModelScope.launch { bookActions.toggleUpNext(bookId) }
+    }
+
+    fun showMessage(message: String) {
+        _operationResult.value = message
     }
 
     fun dismissOperationResult() {
