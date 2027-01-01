@@ -86,6 +86,8 @@ fun LocalLibraryScreen(
     onNavigateBack: () -> Unit,
     onOpenReader: (bookId: String, format: BookFormat) -> Unit,
     onOpenBookDetail: (bookId: String) -> Unit = {},
+    /** Opens the upload screen with the library's book [bookId] as the file, to [serverId]. */
+    onUploadBook: (bookId: String, serverId: Long) -> Unit = { _, _ -> },
     viewModel: LocalLibraryViewModel = hiltViewModel()
 ) {
     val viewState by viewModel.viewState.collectAsStateWithLifecycle()
@@ -104,6 +106,16 @@ fun LocalLibraryScreen(
     var filterSheetVisible by remember { mutableStateOf(false) }
     var layoutSheetVisible by remember { mutableStateOf(false) }
     var relinkBookId by remember { mutableStateOf<String?>(null) }
+    var uploadBookId by remember { mutableStateOf<String?>(null) }
+    // A book on the device only, not tied to a server, can go to any Grimmory server.
+    val grimmoryServers = servers.filter { it.isGrimmory }
+    val uploadServers = { book: com.ember.reader.core.model.Book ->
+        if (book.serverId == null && book.localPath != null && book.format != BookFormat.AUDIOBOOK) {
+            grimmoryServers
+        } else {
+            emptyList()
+        }
+    }
     var deleteBookId by remember { mutableStateOf<String?>(null) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -285,6 +297,11 @@ fun LocalLibraryScreen(
                     if (book.serverId == null && servers.isNotEmpty()) relinkBookId = book.id
                 },
                 canRelink = { book -> book.serverId == null && servers.isNotEmpty() },
+                onBookUpload = { book ->
+                    val targets = uploadServers(book)
+                    if (targets.size == 1) onUploadBook(book.id, targets.single().id) else uploadBookId = book.id
+                },
+                canUpload = { book -> uploadServers(book).isNotEmpty() },
                 onPullProgress = { book -> viewModel.pullBookProgress(book) },
                 onPushProgress = { book -> viewModel.pushBookProgress(book) },
                 modifier = Modifier.weight(1f)
@@ -338,6 +355,32 @@ fun LocalLibraryScreen(
                 confirmButton = {},
                 dismissButton = {
                     TextButton(onClick = { relinkBookId = null }) { Text(stringResource(R.string.cancel)) }
+                }
+            )
+        }
+
+        uploadBookId?.let { bookId ->
+            AlertDialog(
+                onDismissRequest = { uploadBookId = null },
+                title = { Text(stringResource(R.string.upload_to_grimmory)) },
+                text = {
+                    Column {
+                        Text(stringResource(R.string.upload_to_grimmory_prompt))
+                        Spacer(modifier = Modifier.height(12.dp))
+                        grimmoryServers.forEach { server ->
+                            TextButton(
+                                onClick = {
+                                    onUploadBook(bookId, server.id)
+                                    uploadBookId = null
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) { Text(server.name) }
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = {
+                    TextButton(onClick = { uploadBookId = null }) { Text(stringResource(R.string.cancel)) }
                 }
             )
         }
@@ -404,6 +447,8 @@ private fun LibraryContent(
     onBookDelete: (com.ember.reader.core.model.Book) -> Unit,
     onBookRelink: (com.ember.reader.core.model.Book) -> Unit,
     canRelink: (com.ember.reader.core.model.Book) -> Boolean,
+    onBookUpload: (com.ember.reader.core.model.Book) -> Unit,
+    canUpload: (com.ember.reader.core.model.Book) -> Boolean,
     onPullProgress: (com.ember.reader.core.model.Book) -> Unit,
     onPushProgress: (com.ember.reader.core.model.Book) -> Unit,
     modifier: Modifier = Modifier
@@ -455,6 +500,11 @@ private fun LibraryContent(
                                 onDelete = { onBookDelete(book) },
                                 onRelink = if (canRelink(book)) {
                                     { onBookRelink(book) }
+                                } else {
+                                    null
+                                },
+                                onUpload = if (canUpload(book)) {
+                                    { onBookUpload(book) }
                                 } else {
                                     null
                                 },
@@ -523,6 +573,11 @@ private fun LibraryContent(
                                     onDelete = { onBookDelete(book) },
                                     onRelink = if (canRelink(book)) {
                                         { onBookRelink(book) }
+                                    } else {
+                                        null
+                                    },
+                                    onUpload = if (canUpload(book)) {
+                                        { onBookUpload(book) }
                                     } else {
                                         null
                                     },

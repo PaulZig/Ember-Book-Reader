@@ -5,9 +5,11 @@ import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.view.KeyEvent
+import android.widget.Toast
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -18,22 +20,32 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.IntentCompat
 import androidx.fragment.app.FragmentActivity
+import androidx.lifecycle.lifecycleScope
+import com.ember.reader.core.model.BookFormat
 import com.ember.reader.core.repository.AppAccent
 import com.ember.reader.core.repository.AppPreferencesRepository
+import com.ember.reader.core.repository.LocalBookImporter
 import com.ember.reader.core.repository.ThemeMode
 import com.ember.reader.navigation.EmberNavHost
+import com.ember.reader.navigation.Routes
+import com.ember.reader.ui.library.message
 import com.ember.reader.ui.reader.common.RestoredFragmentFactory
 import com.ember.reader.ui.reader.common.removeRestoredNavigators
 import com.ember.reader.ui.theme.EmberTheme
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
+import kotlinx.coroutines.launch
 
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
     @Inject
     lateinit var appPreferencesRepository: AppPreferencesRepository
+
+    @Inject
+    lateinit var localBookImporter: LocalBookImporter
 
     private val pendingNavRoute = mutableStateOf<String?>(null)
 
@@ -45,6 +57,8 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         requestNotificationPermission()
         handleIntent(intent)
+        // A file opened in Ember is imported once, not again when the activity is recreated.
+        if (savedInstanceState == null) openFileFrom(intent)
         setContent {
             val themeMode by appPreferencesRepository.themeModeFlow
                 .collectAsState(initial = ThemeMode.SYSTEM)
@@ -87,6 +101,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleIntent(intent)
+        openFileFrom(intent)
     }
 
     private fun handleIntent(intent: Intent?) {
@@ -95,6 +110,33 @@ class MainActivity : FragmentActivity() {
             pendingNavRoute.value = route
             intent.removeExtra(EXTRA_NAVIGATE_TO)
         }
+    }
+
+    /**
+     * An EPUB or PDF another app opened or shared with Ember: brings it into the library, ties
+     * it to Grimmory when a server has it, and opens it in the reader.
+     */
+    private fun openFileFrom(intent: Intent?) {
+        val uri = intent?.bookFileUri() ?: return
+        lifecycleScope.launch {
+            localBookImporter.import(uri)
+                .onSuccess { result ->
+                    Toast.makeText(this@MainActivity, result.message(), Toast.LENGTH_LONG).show()
+                    pendingNavRoute.value = when (result.format) {
+                        BookFormat.PDF -> Routes.pdfReader(result.bookId)
+                        else -> Routes.epubReader(result.bookId)
+                    }
+                }
+                .onFailure {
+                    Toast.makeText(this@MainActivity, "Couldn't open the file", Toast.LENGTH_LONG).show()
+                }
+        }
+    }
+
+    private fun Intent.bookFileUri(): Uri? = when (action) {
+        Intent.ACTION_VIEW -> data
+        Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(this, Intent.EXTRA_STREAM, Uri::class.java)
+        else -> null
     }
 
     // dispatchKeyEvent is a public method on android.app.Activity; lint flags it as

@@ -61,7 +61,7 @@ object Routes {
     const val SETTINGS_DOWNLOADS = "settings/downloads"
     const val HARDCOVER = "hardcover"
     const val BOOKDROP = "bookdrop"
-    const val UPLOAD = "upload/{$ARG_SERVER_ID}"
+    const val UPLOAD = "upload/{$ARG_SERVER_ID}?$ARG_BOOK_ID={$ARG_BOOK_ID}"
 
     // Detail screens
     const val SERVER_FORM = "server_form?$ARG_SERVER_ID={$ARG_SERVER_ID}"
@@ -84,7 +84,9 @@ object Routes {
         "reader/audiobook/$bookId" + query(ARG_MARK to target?.markArgument)
     fun bookDetail(bookId: String): String = "book_detail/$bookId"
     fun editMetadata(bookId: String): String = "edit_metadata/$bookId"
-    fun upload(serverId: Long): String = "upload/$serverId"
+    /** The upload screen; with [bookId], that book from the library is the file to send. */
+    fun upload(serverId: Long, bookId: String? = null): String =
+        "upload/$serverId" + query(ARG_BOOK_ID to bookId)
 
     fun serverForm(serverId: Long? = null): String =
         if (serverId != null) "server_form?$ARG_SERVER_ID=$serverId" else "server_form"
@@ -234,7 +236,10 @@ fun EmberNavHost(
                     },
                     onOpenBookDetail = { bookId ->
                         navController.navigate(Routes.bookDetail(bookId))
-                    }
+                    },
+                    onUploadBook = { bookId, serverId ->
+                        navController.navigate(Routes.upload(serverId, bookId))
+                    },
                 )
             }
 
@@ -291,7 +296,12 @@ fun EmberNavHost(
             composable(
                 route = Routes.UPLOAD,
                 arguments = listOf(
-                    navArgument(Routes.ARG_SERVER_ID) { type = NavType.LongType }
+                    navArgument(Routes.ARG_SERVER_ID) { type = NavType.LongType },
+                    navArgument(Routes.ARG_BOOK_ID) {
+                        type = NavType.StringType
+                        nullable = true
+                        defaultValue = null
+                    },
                 )
             ) {
                 com.ember.reader.ui.upload.UploadBookScreen(

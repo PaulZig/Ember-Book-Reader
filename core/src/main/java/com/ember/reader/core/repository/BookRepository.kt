@@ -813,6 +813,45 @@ class BookRepository @Inject constructor(
         }
 
     /**
+     * The Grimmory book on [serverId] that is surely the same as the device's book [bookId]
+     * (same title, author and format, see [isSameBook]), upserted into the local DB so it can
+     * be relinked to. Null when there is none, or more than one and it is unclear which.
+     */
+    suspend fun findExactGrimmoryMatch(bookId: String, serverId: Long): RelinkMatch? =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            val book = bookDao.getById(bookId)?.toDomain() ?: return@withContext null
+            val server = serverRepository.getById(serverId) ?: return@withContext null
+            if (!server.isGrimmory || !grimmoryTokenManager.isLoggedIn(server.id)) return@withContext null
+            val results = grimmoryAppClient.searchBooks(
+                baseUrl = server.url,
+                serverId = server.id,
+                query = book.title,
+                size = 20,
+            ).getOrElse {
+                Timber.w(it, "Link: Grimmory search failed for '${book.title}'")
+                return@withContext null
+            }.content
+            val matches = results.filter { appBook ->
+                appBook.toBookFormat() == book.format &&
+                    isSameBook(book.title, book.author, appBook.title, appBook.authors)
+            }
+            val appBook = matches.singleOrNull() ?: run {
+                if (matches.size > 1) Timber.d("Link: ${matches.size} matches for '${book.title}', not choosing")
+                return@withContext null
+            }
+            val matchId = upsertGrimmoryBook(
+                server.id,
+                serverOrigin(server.url),
+                grimmoryOpdsEntryId(appBook.id),
+                appBook,
+            )
+            RelinkMatch(matchId, server.name, server.id).takeIf { matchId != book.id }
+        }
+
+    /** The book on the device whose file has this partial MD5, if any. */
+    suspend fun findByFileHash(hash: String): Book? = bookDao.getByFileHash(hash)?.toDomain()
+
+    /**
      * Relinks a local/orphaned book to a specific server book: the server book takes over
      * the local file, and the local book's highlights, bookmarks, progress and reading
      * history, and the local entry is removed. A file the server book had downloaded before

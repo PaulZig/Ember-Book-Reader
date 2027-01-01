@@ -137,6 +137,8 @@
     <!-- Relink dialog -->
     <string name="relink_title">Relink to Server</string>
     <string name="relink_prompt">Choose a server to search for this book:</string>
+    <string name="upload_to_grimmory">Upload to Grimmory</string>
+    <string name="upload_to_grimmory_prompt">Choose a server to upload this book to:</string>
 
     <!-- Catalog -->
     <string name="catalog_title">Catalog</string>

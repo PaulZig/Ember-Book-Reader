@@ -199,6 +199,7 @@ fun UnifiedBookCard(
     onLongClick: () -> Unit = {},
     onDelete: () -> Unit = {},
     onRelink: (() -> Unit)? = null,
+    onUpload: (() -> Unit)? = null,
     onPullProgress: (() -> Unit)? = null,
     onPushProgress: (() -> Unit)? = null
 ) {
@@ -261,6 +262,15 @@ fun UnifiedBookCard(
                                 onClick = {
                                     showMenu = false
                                     onRelink()
+                                }
+                            )
+                        }
+                        if (onUpload != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.upload_to_grimmory)) },
+                                onClick = {
+                                    showMenu = false
+                                    onUpload()
                                 }
                             )
                         }
@@ -373,6 +383,7 @@ fun UnifiedBookListRow(
     onLongClick: () -> Unit = {},
     onDelete: () -> Unit = {},
     onRelink: (() -> Unit)? = null,
+    onUpload: (() -> Unit)? = null,
     onPullProgress: (() -> Unit)? = null,
     onPushProgress: (() -> Unit)? = null
 ) {
@@ -471,6 +482,15 @@ fun UnifiedBookListRow(
                             onClick = {
                                 showMenu = false
                                 onRelink()
+                            }
+                        )
+                    }
+                    if (onUpload != null) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(R.string.upload_to_grimmory)) },
+                            onClick = {
+                                showMenu = false
+                                onUpload()
                             }
                         )
                     }

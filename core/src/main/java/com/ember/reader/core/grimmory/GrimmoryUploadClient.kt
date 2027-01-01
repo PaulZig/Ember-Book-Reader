@@ -116,6 +116,8 @@ class GrimmoryUploadClient @Inject constructor(
     }
 
     private fun querySize(uri: Uri): Long? {
+        // A book from Ember's own library is sent as a file: URI, which has no provider to ask.
+        if (uri.scheme == "file") return uri.path?.let { java.io.File(it) }?.length()?.takeIf { it > 0 }
         val cursor = context.contentResolver.query(
             uri,
             arrayOf(android.provider.OpenableColumns.SIZE),
