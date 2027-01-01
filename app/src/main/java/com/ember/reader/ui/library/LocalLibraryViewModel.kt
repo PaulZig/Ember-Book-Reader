@@ -13,6 +13,7 @@ import com.ember.reader.core.repository.LibraryDensity
 import com.ember.reader.core.repository.LibraryFormat
 import com.ember.reader.core.repository.LibraryGroupBy
 import com.ember.reader.core.repository.LibraryPreferencesRepository
+import com.ember.reader.core.repository.LocalBookImporter
 import com.ember.reader.core.repository.LibraryPrefs
 import com.ember.reader.core.repository.LibrarySortKey
 import com.ember.reader.core.repository.LibrarySourceFilter
@@ -26,16 +27,15 @@ import com.ember.reader.core.sync.ProgressSyncManager
 import com.ember.reader.core.sync.PushResult
 import com.ember.reader.core.sync.SkipReason
 import com.ember.reader.core.sync.SourceOutcome
+import com.ember.reader.ui.common.friendlyErrorMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.UUID
 import javax.inject.Inject
 import kotlin.math.roundToInt
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -49,8 +49,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
-import timber.log.Timber
 
 data class ProgressInfo(val percentage: Float, val lastReadAt: Instant)
 
@@ -95,6 +93,7 @@ class LocalLibraryViewModel @Inject constructor(
     private val readingProgressRepository: ReadingProgressRepository,
     private val progressSyncManager: ProgressSyncManager,
     private val prefsRepo: LibraryPreferencesRepository,
+    private val localBookImporter: LocalBookImporter,
     serverAppearanceResolver: ServerAppearanceResolver
 ) : ViewModel() {
 
@@ -622,59 +621,9 @@ class LocalLibraryViewModel @Inject constructor(
     fun importBook(uri: Uri) {
         _importing.value = true
         viewModelScope.launch {
-            runCatching {
-                val contentResolver = context.contentResolver
-                val mimeType = contentResolver.getType(uri)
-                val format = when {
-                    mimeType?.contains("epub") == true -> BookFormat.EPUB
-                    mimeType?.contains("pdf") == true -> BookFormat.PDF
-                    uri.path?.endsWith(".epub", ignoreCase = true) == true -> BookFormat.EPUB
-                    uri.path?.endsWith(".pdf", ignoreCase = true) == true -> BookFormat.PDF
-                    else -> BookFormat.EPUB
-                }
-
-                val id = UUID.randomUUID().toString()
-                val extension = if (format == BookFormat.PDF) "pdf" else "epub"
-                val booksDir = File(context.filesDir, "books").also { it.mkdirs() }
-                val destFile = File(booksDir, "$id.$extension")
-
-                withContext(Dispatchers.IO) {
-                    contentResolver.openInputStream(uri)?.use { input ->
-                        destFile.outputStream().use { output -> input.copyTo(output) }
-                    } ?: error("Cannot open file")
-                }
-
-                val metadata = bookRepository.extractMetadata(destFile)
-
-                val fallbackTitle = context.contentResolver.query(uri, null, null, null, null)?.use { cursor ->
-                    val nameIndex = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
-                    if (cursor.moveToFirst() && nameIndex >= 0) {
-                        cursor.getString(nameIndex)?.substringBeforeLast('.')
-                    } else {
-                        null
-                    }
-                } ?: "Untitled"
-
-                val book = Book(
-                    id = id,
-                    title = metadata.title.takeIf { it != destFile.nameWithoutExtension } ?: fallbackTitle,
-                    author = metadata.author,
-                    description = metadata.description,
-                    coverUrl = metadata.coverUrl,
-                    format = format,
-                    localPath = destFile.absolutePath,
-                    publisher = metadata.publisher,
-                    language = metadata.language,
-                    subjects = metadata.subjects,
-                    pageCount = metadata.pageCount,
-                    publishedDate = metadata.publishedDate,
-                    addedAt = Instant.now(),
-                    downloadedAt = Instant.now()
-                )
-                bookRepository.addLocalBook(book)
-            }.onFailure {
-                Timber.e(it, "Failed to import book")
-            }
+            localBookImporter.import(uri)
+                .onSuccess { _operationResult.value = it.message() }
+                .onFailure { _operationResult.value = "Couldn't add the book: ${friendlyErrorMessage(it)}" }
             _importing.value = false
         }
     }

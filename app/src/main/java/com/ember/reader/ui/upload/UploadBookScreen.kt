@@ -89,7 +89,7 @@ fun UploadBookScreen(
     LaunchedEffect(state.uploadedSuccessfully) {
         if (state.uploadedSuccessfully) {
             val name = state.selectedFile?.name ?: "Book"
-            snackbarHostState.showSnackbar("$name uploaded")
+            snackbarHostState.showSnackbar(state.successMessage ?: "$name uploaded")
             viewModel.consumeSuccess()
             onNavigateBack()
         }
@@ -340,7 +340,17 @@ private fun UploadActionArea(
     onUpload: () -> Unit,
 ) {
     val progress = state.uploadProgress
-    if (progress != null) {
+    if (state.linking) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(
+                text = "Uploaded. Waiting for Grimmory to add it, to link it…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    } else if (progress != null) {
         Column(modifier = Modifier.fillMaxWidth()) {
             LinearProgressIndicator(
                 progress = { progress },

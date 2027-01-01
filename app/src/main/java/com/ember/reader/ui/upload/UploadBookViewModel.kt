@@ -9,12 +9,16 @@ import androidx.lifecycle.viewModelScope
 import com.ember.reader.core.grimmory.BookdropClient
 import com.ember.reader.core.grimmory.GrimmoryLibraryFull
 import com.ember.reader.core.grimmory.GrimmoryUploadClient
+import com.ember.reader.core.model.BookFormat
 import com.ember.reader.core.model.Server
+import com.ember.reader.core.repository.BookRepository
+import com.ember.reader.core.repository.LocalBookLinker
 import com.ember.reader.core.repository.ServerRepository
 import com.ember.reader.navigation.Routes
 import com.ember.reader.ui.common.friendlyErrorMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
+import java.io.File
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -45,8 +49,14 @@ data class UploadBookUiState(
     val uploadProgress: Float? = null,
     val errorMessage: String? = null,
     val uploadedSuccessfully: Boolean = false,
+    /** After an upload of a book from the library, what came of tying it to the uploaded copy. */
+    val successMessage: String? = null,
+    /** The library book [selectedFile] comes from, to link to the upload; null for a picked file. */
+    val sourceBookId: String? = null,
+    /** Uploaded, and waiting for Grimmory to add the book so it can be linked. */
+    val linking: Boolean = false,
 ) {
-    val isUploading: Boolean get() = uploadProgress != null
+    val isUploading: Boolean get() = uploadProgress != null || linking
 
     val selectedLibrary: GrimmoryLibraryFull?
         get() = libraries.firstOrNull { it.id == selectedLibraryId }
@@ -64,6 +74,8 @@ class UploadBookViewModel @Inject constructor(
     private val serverRepository: ServerRepository,
     private val bookdropClient: BookdropClient,
     private val uploadClient: GrimmoryUploadClient,
+    private val bookRepository: BookRepository,
+    private val linker: LocalBookLinker,
     @ApplicationContext private val context: Context,
 ) : ViewModel() {
 
@@ -73,9 +85,12 @@ class UploadBookViewModel @Inject constructor(
     private val _state = MutableStateFlow(UploadBookUiState())
     val state: StateFlow<UploadBookUiState> = _state.asStateFlow()
 
+    private val sourceBookId: String? = savedStateHandle.get<String>(Routes.ARG_BOOK_ID)
+
     private var uploadJob: Job? = null
 
     init {
+        sourceBookId?.let { bookId -> viewModelScope.launch { selectLibraryBook(bookId) } }
         viewModelScope.launch {
             val server = serverRepository.getById(serverId)
             if (server == null || !server.isGrimmory) {
@@ -108,7 +123,27 @@ class UploadBookViewModel @Inject constructor(
             _state.update { it.copy(errorMessage = "Couldn't read the selected file") }
             return
         }
-        _state.update { it.copy(selectedFile = picked, errorMessage = null) }
+        _state.update { it.copy(selectedFile = picked, sourceBookId = null, errorMessage = null) }
+    }
+
+    /** Makes the library's book [bookId] the file to upload, named after its title and author. */
+    private suspend fun selectLibraryBook(bookId: String) {
+        val book = bookRepository.getById(bookId)
+        val file = book?.localPath?.let(::File)?.takeIf { it.exists() }
+        if (book == null || file == null) {
+            _state.update { it.copy(errorMessage = "The book's file isn't on this device") }
+            return
+        }
+        val extension = file.extension.ifBlank { "epub" }
+        val name = listOfNotNull(book.title, book.author).joinToString(" - ")
+            .replace(Regex("[\\\\/:*?\"<>|]"), "_")
+        val mimeType = if (book.format == BookFormat.PDF) "application/pdf" else "application/epub+zip"
+        _state.update {
+            it.copy(
+                selectedFile = PickedFile(Uri.fromFile(file), "$name.$extension", file.length(), mimeType),
+                sourceBookId = bookId,
+            )
+        }
     }
 
     fun clearError() {
@@ -116,7 +151,7 @@ class UploadBookViewModel @Inject constructor(
     }
 
     fun consumeSuccess() {
-        _state.update { it.copy(uploadedSuccessfully = false) }
+        _state.update { it.copy(uploadedSuccessfully = false, successMessage = null) }
     }
 
     fun upload() {
@@ -160,8 +195,30 @@ class UploadBookViewModel @Inject constructor(
             result
                 .onSuccess {
                     Timber.d("Upload: ${file.name} -> ${snapshot.destination} succeeded")
+                    val bookId = snapshot.sourceBookId
+                    val message = when {
+                        bookId == null -> null
+                        snapshot.destination == UploadDestination.BookDrop ->
+                            "${file.name} sent to Book Drop. Once it's in the library, " +
+                                "use Relink to Server on the book to sync it"
+                        else -> {
+                            _state.update { it.copy(uploadProgress = null, linking = true) }
+                            val linked = linker.linkAfterUpload(bookId, serverId)
+                            if (linked != null) {
+                                "${file.name} uploaded and linked: its progress now syncs"
+                            } else {
+                                "${file.name} uploaded, but Grimmory hasn't listed it yet. " +
+                                    "Use Relink to Server on the book later to sync it"
+                            }
+                        }
+                    }
                     _state.update {
-                        it.copy(uploadProgress = null, uploadedSuccessfully = true)
+                        it.copy(
+                            uploadProgress = null,
+                            linking = false,
+                            uploadedSuccessfully = true,
+                            successMessage = message,
+                        )
                     }
                 }
                 .onFailure { err ->
