@@ -9,6 +9,14 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
+    <!-- Read aloud: from Android 11 an app sees a text-to-speech engine only if it asks to, and
+         without that the engine cannot start ("no text-to-speech engine"). -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:name=".EmberApplication"
         android:networkSecurityConfig="@xml/network_security_config"
