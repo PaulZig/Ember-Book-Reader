@@ -34,6 +34,10 @@ interface BookDao {
     @Query("SELECT * FROM books WHERE serverId IS NULL ORDER BY title ASC")
     fun observeLocalBooks(): Flow<List<BookEntity>>
 
+    /** Books with a file on the device that are not tied to any server. */
+    @Query("SELECT * FROM books WHERE serverId IS NULL AND localPath IS NOT NULL")
+    suspend fun getUnlinkedDownloadedBooks(): List<BookEntity>
+
     @Query("SELECT * FROM books WHERE localPath IS NOT NULL ORDER BY title ASC")
     fun observeDownloadedBooks(): Flow<List<BookEntity>>
 

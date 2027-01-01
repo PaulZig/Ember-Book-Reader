@@ -373,9 +373,10 @@ class BookRepository @Inject constructor(
 
     /**
      * Walks every page of the unfiltered Grimmory catalog, upserting books as it goes, then prunes
-     * server-scoped rows whose opdsEntryId wasn't seen. Downloaded stale books are detached
+     * server-scoped rows whose opdsEntryId wasn't seen. A downloaded stale book is relinked to
+     * the server's book that is the same (see [isSameBook]) when there is one, else detached
      * (serverId = NULL) so the file remains in the local library. Undownloaded stale books are
-     * deleted outright.
+     * deleted outright. Books on the device not tied to any server are then relinked the same way.
      *
      * If any page fetch fails, the reconcile aborts WITHOUT deleting anything — a partial fetch
      * would falsely flag books as missing.
@@ -405,7 +406,7 @@ class BookRepository @Inject constructor(
             page++
         }
 
-        pruneStaleServerBooks(server.id, seenOpdsIds)
+        pruneStaleServerBooks(server.id, seenOpdsIds).also { relinkUnlinkedBooks(server.id) }
     }
 
     /**
@@ -611,7 +612,7 @@ class BookRepository @Inject constructor(
 
     /**
      * Given the set of opdsEntryIds seen on the server, deletes undownloaded stale rows and
-     * detaches downloaded stale rows (serverId -> NULL). Returns the total number of rows
+     * relinks or detaches downloaded stale rows (serverId -> NULL). Returns the total number of rows
      * affected.
      */
     private suspend fun pruneStaleServerBooks(serverId: Long, seenOpdsIds: Set<String>): Int {
@@ -628,13 +629,58 @@ class BookRepository @Inject constructor(
         if (undownloadedStale.isNotEmpty()) {
             bookDao.deleteServerBooksByOpdsEntryIds(serverId, undownloadedStale)
         }
-        if (downloadedStale.isNotEmpty()) {
-            bookDao.detachServerAssociation(serverId, downloadedStale)
+        // A downloaded book whose server copy went away (merged into another book, say) is
+        // tied to the server's book that is surely the same; only the rest are left unlinked.
+        val relinked = relinkToSameServerBook(
+            serverId,
+            downloadedStale.mapNotNull { allServerBooks[it] },
+        )
+        val detached = downloadedStale.filter { allServerBooks[it]?.id !in relinked }
+        if (detached.isNotEmpty()) {
+            bookDao.detachServerAssociation(serverId, detached)
         }
         Timber.d(
-            "Reconcile: server=$serverId pruned=${undownloadedStale.size} detached=${downloadedStale.size}"
+            "Reconcile: server=$serverId pruned=${undownloadedStale.size} relinked=${relinked.size} " +
+                "detached=${detached.size}"
         )
         return staleIds.size
+    }
+
+    /**
+     * Ties books on the device that no server holds (imported, or left unlinked when their
+     * server copy went away before Ember relinked such books) to [serverId]'s book that is surely
+     * the same. Run after a full catalog walk, when the local DB lists all of the server's books.
+     */
+    private suspend fun relinkUnlinkedBooks(serverId: Long): Int =
+        relinkToSameServerBook(serverId, bookDao.getUnlinkedDownloadedBooks()).size
+
+    /**
+     * Relinks each of [books] to the one other book of [serverId] with the same title, author
+     * and format (see [isSameBook]), moving its file, progress, highlights and bookmarks there.
+     * A book with no such match, or more than one, is left alone. Returns the ids relinked.
+     */
+    private suspend fun relinkToSameServerBook(serverId: Long, books: List<BookEntity>): Set<String> {
+        if (books.isEmpty()) return emptySet()
+        val ids = books.map { it.id }.toSet()
+        val candidates = bookDao.getBooksByServerId(serverId).filter { it.id !in ids }
+        val taken = mutableSetOf<String>()
+        val relinked = mutableSetOf<String>()
+        for (book in books) {
+            if (book.localPath == null) continue
+            val target = candidates.filter { candidate ->
+                candidate.id !in taken &&
+                    candidate.format == book.format &&
+                    isSameBook(book.title, book.author, candidate.title, listOfNotNull(candidate.author))
+            }.singleOrNull() ?: continue
+            relinkToServerBook(book.id, target.id)
+                .onSuccess {
+                    Timber.i("Reconcile: relinked '${book.title}' to server book ${target.opdsEntryId}")
+                    taken += target.id
+                    relinked += book.id
+                }
+                .onFailure { Timber.w(it, "Reconcile: relinking '${book.title}' failed") }
+        }
+        return relinked
     }
 
     suspend fun downloadBook(
