@@ -17,6 +17,7 @@ import com.ember.reader.core.model.OrientationLock
 import com.ember.reader.core.model.ReaderPreferences
 import com.ember.reader.core.model.ReaderTheme
 import com.ember.reader.core.model.TapZoneBehavior
+import com.ember.reader.core.model.withAppWideFrom
 import com.ember.reader.core.model.TextAlign
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -178,9 +179,34 @@ class ReaderPreferencesRepository @Inject constructor(
             )
         }
 
-    /** Sets the page theme, which every book shows: a book's own settings don't keep one. */
-    suspend fun updateTheme(theme: ReaderTheme) {
-        context.readerPreferencesDataStore.edit { prefs -> prefs[Keys.THEME] = theme.name }
+    /**
+     * Saves the app-wide settings of [preferences] (see [withAppWideFrom]), which every book
+     * shows, and leaves the rest of the defaults alone.
+     */
+    suspend fun updateAppWide(preferences: ReaderPreferences) {
+        context.readerPreferencesDataStore.edit { prefs ->
+            prefs[Keys.THEME] = preferences.theme.name
+            prefs[Keys.FONT_FAMILY] = preferences.fontFamily.name
+            preferences.customFont?.let { prefs[Keys.CUSTOM_FONT] = it } ?: prefs.remove(Keys.CUSTOM_FONT)
+            prefs[Keys.FONT_SIZE] = preferences.fontSize
+            prefs[Keys.IS_PAGINATED] = preferences.isPaginated
+            prefs[Keys.VOLUME_PAGE_TURN] = preferences.volumePageTurn
+            prefs[Keys.SHOW_PROGRESS_INDICATOR] = preferences.showProgressIndicator
+            prefs[Keys.ORIENTATION_LOCK] = preferences.orientationLock.name
+            prefs[Keys.USE_SYSTEM_BRIGHTNESS] = preferences.useSystemBrightness
+            prefs[Keys.BRIGHTNESS] = preferences.brightness
+            prefs[Keys.WARM_DIMMING] = preferences.warmDimming
+            prefs[Keys.EDGE_BRIGHTNESS_SWIPE] = preferences.edgeBrightnessSwipe
+            prefs[Keys.BRIGHTNESS_SWIPE_SIDE] = preferences.brightnessSwipeSide.name
+            prefs[Keys.BRIGHTNESS_SWIPE_WIDTH] = preferences.brightnessSwipeWidth.name
+            prefs[Keys.TOP_TAP_ZONE] = preferences.topTapZone.name
+            prefs[Keys.LEFT_TAP_ZONE] = preferences.leftTapZone.name
+            prefs[Keys.CENTER_TAP_ZONE] = preferences.centerTapZone.name
+            prefs[Keys.RIGHT_TAP_ZONE] = preferences.rightTapZone.name
+            prefs[Keys.TOP_ZONE_HEIGHT] = preferences.topZoneHeight
+            prefs[Keys.LEFT_ZONE_WIDTH] = preferences.leftZoneWidth
+            prefs[Keys.RIGHT_ZONE_WIDTH] = preferences.rightZoneWidth
+        }
     }
 
     suspend fun updatePreferences(preferences: ReaderPreferences) {

@@ -3,6 +3,7 @@ package com.ember.reader.core.repository
 import com.ember.reader.core.database.dao.BookReaderPreferencesDao
 import com.ember.reader.core.database.entity.BookReaderPreferencesEntity
 import com.ember.reader.core.model.ReaderPreferences
+import com.ember.reader.core.model.withAppWideFrom
 import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -19,8 +20,9 @@ import timber.log.Timber
  * Resolution rule: if a row exists in [BookReaderPreferencesDao] for the given
  * book, that row's deserialized [ReaderPreferences] is used. Otherwise the
  * book inherits the current global defaults from [ReaderPreferencesRepository].
- * The page theme is the exception: it is the same in every book, so it always comes from
- * the global defaults, and a theme saved in a row is ignored.
+ * App-wide settings are the exception (the theme, font and size, the Reading group and the
+ * tap zones, see [withAppWideFrom]): they are the same in every book, so they always come
+ * from the global defaults, and the values saved in a row are ignored.
  *
  * Writes from inside the reader go through [saveOverride], which forks the
  * book away from global defaults at that moment. [clearOverride] deletes the
@@ -38,7 +40,7 @@ class BookReaderPreferencesRepository @Inject constructor(
 
     fun observeEffective(bookId: String): Flow<ReaderPreferences> =
         combine(dao.observe(bookId), globalRepo.preferencesFlow) { override, global ->
-            override?.toDomain()?.copy(theme = global.theme) ?: global
+            override?.toDomain()?.withAppWideFrom(global) ?: global
         }
 
     fun observeHasOverride(bookId: String): Flow<Boolean> = dao.observe(bookId).map { it != null }

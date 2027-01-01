@@ -3,6 +3,7 @@ package com.ember.reader.core.repository
 import com.ember.reader.core.database.entity.BookReaderPreferencesEntity
 import com.ember.reader.core.model.ReaderPreferences
 import com.ember.reader.core.model.ReaderTheme
+import com.ember.reader.core.model.TapZoneBehavior
 import com.ember.reader.core.testutil.FakeBookReaderPreferencesDao
 import io.mockk.every
 import io.mockk.mockk
@@ -15,11 +16,15 @@ import kotlinx.serialization.json.Json
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 
-/** The page theme is the same in every book, whatever a book's own settings hold. */
+/** App-wide settings are the same in every book, whatever a book's own settings hold. */
 class BookReaderPreferencesThemeTest {
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
-    private val global = ReaderPreferences(theme = ReaderTheme.CUSTOM_NIGHT, fontSize = 16f)
+    private val global = ReaderPreferences(
+        theme = ReaderTheme.CUSTOM_NIGHT,
+        fontSize = 16f,
+        leftTapZone = TapZoneBehavior.NEXT_PAGE,
+    )
     private val dao = FakeBookReaderPreferencesDao()
     private val repository = BookReaderPreferencesRepository(
         dao = dao,
@@ -27,11 +32,13 @@ class BookReaderPreferencesThemeTest {
     )
 
     @Test
-    fun `a book with its own settings shows the global theme`() = runTest {
+    fun `a book with its own settings shows the global app-wide settings`() = runTest {
         dao.seed(
             BookReaderPreferencesEntity(
                 bookId = "b1",
-                preferencesJson = json.encodeToString(ReaderPreferences(theme = ReaderTheme.SEPIA, fontSize = 22f)),
+                preferencesJson = json.encodeToString(
+                    ReaderPreferences(theme = ReaderTheme.SEPIA, fontSize = 22f, lineHeight = 2f),
+                ),
                 updatedAt = Instant.EPOCH,
             )
         )
@@ -39,7 +46,9 @@ class BookReaderPreferencesThemeTest {
         val effective = repository.observeEffective("b1").first()
 
         assertEquals(ReaderTheme.CUSTOM_NIGHT, effective.theme)
-        assertEquals(22f, effective.fontSize)
+        assertEquals(16f, effective.fontSize)
+        assertEquals(TapZoneBehavior.NEXT_PAGE, effective.leftTapZone)
+        assertEquals(2f, effective.lineHeight)
     }
 
     @Test

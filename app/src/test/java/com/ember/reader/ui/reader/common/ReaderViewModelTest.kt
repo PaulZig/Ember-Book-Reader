@@ -7,6 +7,7 @@ import com.ember.reader.core.model.DayNightThemes
 import com.ember.reader.core.model.KeepScreenOn
 import com.ember.reader.core.model.ReaderPreferences
 import com.ember.reader.core.model.ReaderTheme
+import com.ember.reader.core.model.TapZoneBehavior
 import com.ember.reader.core.readium.BookOpener
 import com.ember.reader.core.repository.AppPreferencesRepository
 import com.ember.reader.core.repository.BookRepository
@@ -402,41 +403,56 @@ class ReaderViewModelTest {
     @Test
     fun `changing only the theme sets it for every book without forking this one`() = runTest {
         coEvery { bookRepository.getById(any()) } returns null
-        coEvery { readerPreferencesRepository.updateTheme(any()) } returns Unit
+        coEvery { readerPreferencesRepository.updateAppWide(any()) } returns Unit
         val viewModel = createViewModel()
         advanceUntilIdle()
 
         viewModel.updatePreferences(ReaderPreferences(theme = ReaderTheme.CUSTOM_NIGHT))
         advanceUntilIdle()
 
-        coVerify { readerPreferencesRepository.updateTheme(ReaderTheme.CUSTOM_NIGHT) }
+        coVerify { readerPreferencesRepository.updateAppWide(ReaderPreferences(theme = ReaderTheme.CUSTOM_NIGHT)) }
         coVerify(exactly = 0) { bookReaderPreferencesRepository.saveOverride(any(), any()) }
     }
 
     @Test
-    fun `changing another setting saves it for this book and leaves the theme alone`() = runTest {
+    fun `changing a book setting saves it for this book and leaves the app-wide ones alone`() = runTest {
         coEvery { bookRepository.getById(any()) } returns null
         val viewModel = createViewModel()
         advanceUntilIdle()
 
-        viewModel.updatePreferences(ReaderPreferences(fontSize = 22f))
+        viewModel.updatePreferences(ReaderPreferences(lineHeight = 2f))
         advanceUntilIdle()
 
-        coVerify { bookReaderPreferencesRepository.saveOverride("test-book-1", ReaderPreferences(fontSize = 22f)) }
-        coVerify(exactly = 0) { readerPreferencesRepository.updateTheme(any()) }
+        coVerify { bookReaderPreferencesRepository.saveOverride("test-book-1", ReaderPreferences(lineHeight = 2f)) }
+        coVerify(exactly = 0) { readerPreferencesRepository.updateAppWide(any()) }
+    }
+
+    @Test
+    fun `changing a tap zone or the font size sets it for every book without forking this one`() = runTest {
+        coEvery { bookRepository.getById(any()) } returns null
+        coEvery { readerPreferencesRepository.updateAppWide(any()) } returns Unit
+        val viewModel = createViewModel()
+        advanceUntilIdle()
+        val changed = ReaderPreferences(leftTapZone = TapZoneBehavior.NEXT_PAGE, fontSize = 22f)
+
+        viewModel.updatePreferences(changed)
+        advanceUntilIdle()
+
+        coVerify { readerPreferencesRepository.updateAppWide(changed) }
+        coVerify(exactly = 0) { bookReaderPreferencesRepository.saveOverride(any(), any()) }
     }
 
     @Test
     fun `the day night toggle sets the night theme for every book`() = runTest {
         coEvery { bookRepository.getById(any()) } returns null
-        coEvery { readerPreferencesRepository.updateTheme(any()) } returns Unit
+        coEvery { readerPreferencesRepository.updateAppWide(any()) } returns Unit
         val viewModel = createViewModel()
         advanceUntilIdle()
 
         viewModel.toggleDayNight()
         advanceUntilIdle()
 
-        coVerify { readerPreferencesRepository.updateTheme(DayNightThemes().nightTheme) }
+        coVerify { readerPreferencesRepository.updateAppWide(ReaderPreferences(theme = DayNightThemes().nightTheme)) }
         coVerify(exactly = 0) { bookReaderPreferencesRepository.saveOverride(any(), any()) }
     }
 }

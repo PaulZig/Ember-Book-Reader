@@ -23,6 +23,7 @@ import com.ember.reader.core.model.ReaderPreferences
 import com.ember.reader.core.model.ReadingProgress
 import com.ember.reader.core.model.Server
 import com.ember.reader.core.model.toGrimmoryPercentage
+import com.ember.reader.core.model.withAppWideFrom
 import com.ember.reader.core.readium.BookOpener
 import com.ember.reader.core.readium.loadEpubSpine
 import com.ember.reader.core.readium.toJsonString
@@ -668,12 +669,12 @@ class ReaderViewModel @Inject constructor(
         val current = this.preferences.value
         viewModelScope.launch {
             if (bookId.isNotEmpty()) {
-                // The theme is one for every book: it goes to the global defaults, and
-                // changing only the theme leaves the book's own settings alone.
-                if (preferences.theme != current.theme) {
-                    readerPreferencesRepository.updateTheme(preferences.theme)
+                // App-wide settings (theme, font, Reading group, tap zones) go to the global
+                // defaults; changing only those leaves the book's own settings alone.
+                if (current.withAppWideFrom(preferences) != current) {
+                    readerPreferencesRepository.updateAppWide(preferences)
                 }
-                if (preferences.copy(theme = current.theme) != current) {
+                if (preferences.withAppWideFrom(current) != current) {
                     // Forks the book away from global defaults — first edit creates
                     // an override row, subsequent edits replace it.
                     bookReaderPreferencesRepository.saveOverride(bookId, preferences)
